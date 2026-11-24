@@ -140,6 +140,8 @@ namespace Str {
     constexpr const char *const LED_CONFIG_RETURN = "CoFn";
     // GARMIN's 4-letter prefix needs an M; the 3-letter one maps, like "otA".
     constexpr const char *const LED_CONFIG_GARMIN = "GAr";
+    // No V on the LEDs: a 7-segment u stands in for it.
+    constexpr const char *const LED_CONFIG_DEV_MODE = "dEu";
     constexpr const char *const LED_GARMIN_ON = "on";
     constexpr const char *const LED_GARMIN_OFF = "oFF";
     constexpr const char *const LED_GARMIN_PAIR = "PArU";
@@ -253,6 +255,8 @@ namespace Str {
     constexpr const char *const LED_CONFIG_REBOOT = "boot";
     constexpr const char *const LED_CONFIG_RETURN = "rEtu";
     constexpr const char *const LED_CONFIG_GARMIN = "GAr";
+    // No V on the LEDs: a 7-segment u stands in for it.
+    constexpr const char *const LED_CONFIG_DEV_MODE = "dEu";
     constexpr const char *const LED_GARMIN_ON = "on";
     constexpr const char *const LED_GARMIN_OFF = "oFF";
     constexpr const char *const LED_GARMIN_PAIR = "PAIr";

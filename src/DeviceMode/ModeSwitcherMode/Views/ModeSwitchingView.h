@@ -200,7 +200,7 @@ private:
             {Str::MODE_OPTION_PLAYERS_OLED, Str::MODE_OPTION_PLAYERS, Str::LED_MODE_PLAYERS,
              DeviceModeState::PlayerSetupMode, Colors::Aqua, Board::HAS_PLAYER_SETUP},
             {Str::MODE_OPTION_CONFIG_OLED, Str::MODE_OPTION_CONFIG, Str::LED_MODE_CONFIG,
-             DeviceModeState::ConfigMode, Colors::White, true},
+             DeviceModeState::ConfigMode, Colors::Violet, true},
         };
 
         count = static_cast<uint8_t>(sizeof(TABLE) / sizeof(TABLE[0]));

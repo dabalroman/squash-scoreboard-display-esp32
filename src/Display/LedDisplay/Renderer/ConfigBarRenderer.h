@@ -25,7 +25,7 @@ public:
         constexpr uint8_t SEGMENT = (LedBar::PIXEL_COUNT - (OPTION_COUNT - 1)) / OPTION_COUNT; // 3px
 
         const Color colors[OPTION_COUNT] = {
-            Colors::White,                               // Brightness
+            Colors::Violet,                              // Brightness
             buzzerColor(buzzerMode),                    // Buzzer
             enableDevMode ? Colors::Green : Colors::Red, // Dev Mode
             Colors::Blue,                                // Garmin (a sub-menu, not a switch)

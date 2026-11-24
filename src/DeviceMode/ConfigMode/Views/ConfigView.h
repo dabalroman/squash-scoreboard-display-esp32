@@ -154,7 +154,7 @@ public:
 
         switch (scrollable.getSelectedOptionId()) {
             case Settings::brightness:
-                color = Colors::White;
+                color = Colors::Violet;
                 {
                     // The word carries the label; the last position is the level.
                     LedWord word = LedText::toWord(Str::LED_CONFIG_BRIGHTNESS);
@@ -169,8 +169,7 @@ public:
             case Settings::devMode:
                 value = preferencesManager.settings.enableDevMode;
                 color = value ? Colors::Green : Colors::Red;
-                // No glyph exists for D-E-V or M-O-D-E; the colour carries the state.
-                ledDisplay.setGlyphsGlyph(Glyph::Empty, Glyph::Empty, Glyph::Empty, Glyph::Empty);
+                ledDisplay.setGlyphsText(Str::LED_CONFIG_DEV_MODE);
                 break;
             case Settings::garmin:
                 // A sub-menu entry, not a switch: its on/off lives inside (AKTYWNY).

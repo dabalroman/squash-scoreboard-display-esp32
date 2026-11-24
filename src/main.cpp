@@ -36,6 +36,7 @@
 #include "Garmin/WatchSport.h"
 #include "RemoteDevelopmentService/RemoteDevelopmentService.h"
 #include "RemoteDevelopmentService/LoggerHelper.h"
+#include "ResetLog.h"
 
 constexpr uint8_t OLED_SSD1106_SCREEN_WIDTH = 128;
 constexpr uint8_t OLED_SSD1106_SCREEN_HEIGHT = 64;
@@ -309,6 +310,7 @@ void setup() {
     // First thing on boot: drives the buzzer pad LOW and releases the hold safeRestart() set,
     // so the pin is never left floating while the rest of the hardware comes up.
     gBuzzer.init();
+    ResetLog::record();
 
     Serial.begin(115200);
 
@@ -393,6 +395,8 @@ void setup() {
     });
 
     printLn("%s ready. FW version: %s, %s %s\n", Board::NAME, FW_VERSION, __DATE__, __TIME__);
+    printLn("Boot #%lu, resets (newest first): %s", static_cast<ulong>(ResetLog::state().boots),
+            ResetLog::recent().c_str());
     printLn("Read from config:");
     printLn("  enableDevMode: %d", preferencesManager.settings.enableDevMode);
     printLn("  buzzerMode: %d", preferencesManager.settings.buzzerMode);

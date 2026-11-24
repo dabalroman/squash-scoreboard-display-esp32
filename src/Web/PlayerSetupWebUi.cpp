@@ -8,6 +8,7 @@
 #include "PlayerPalette.h"
 #include "PlayerRoster.h"
 #include "PreferencesManager.h"
+#include "ResetLog.h"
 #include "SafeRestart.h"
 #include "Web/RosterJson.h"
 #include "Web/RosterSaveValidator.h"
@@ -228,6 +229,12 @@ void PlayerSetupWebUi::handleDevice() {
     WebJson::appendString(out, preferencesManager.settings.wifiSSID);
     out += ",\"hw\":";
     WebJson::appendString(out, Board::NAME);
+    out += ",\"boots\":";
+    char boots[11];
+    snprintf(boots, sizeof(boots), "%lu", static_cast<unsigned long>(ResetLog::state().boots));
+    out += boots;
+    out += ",\"resets\":";
+    WebJson::appendString(out, ResetLog::recent().c_str());
     out += '}';
     sendJson(out.data(), out.size());
 }
