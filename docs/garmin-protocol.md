@@ -2069,16 +2069,23 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
   grows. `rosterVersion` changes, so watches re-read it.
 - **Roster conflicts.** Entries carry no revision; on a board the last BEGIN wins. A peer
   remembers per board the `roster_crc` it last agreed on with it (equal STATUS after a join, a
-  BEGIN or an adoption). When STATUS shows another `roster_crc`:
-  - the peer's roster still equals that agreed one (only the board changed): it takes the
+  BEGIN or an adoption), and for its tournament every `roster_crc` it has given to boards (kept
+  with the tournament, so it survives a restart). When STATUS shows another `roster_crc`:
+  - the board's `roster_crc` is one the peer gave to boards before (a stale board: back on an older roster,
+    e.g. after another peer's BEGIN from an older copy): it keeps its own entries and appends the
+    uids only the board holds, whatever it agreed with that board. Taking the board's roster here
+    would undo the peer's later edits on every board;
+  - else the peer's roster still equals that agreed one (only the board changed): it takes the
     board's roster as read (order, names, colours) and appends the uids only it holds;
-  - the peer changed its roster since (a rename, a new entry): it keeps its own entries and
+  - else (the peer changed its roster since: a rename, a new entry) it keeps its own entries and
     appends the uids only the board holds.
-  If the result differs from the board's roster, the peer grows the board with it (BEGIN, same
+  Over `TOURNAMENT_ROSTER_MAX` entries, the uids only the board holds are dropped first; the
+  peer's own are never dropped. If the result differs from the board's roster, the peer grows the board with it (BEGIN, same
   id). A rename so spreads from the peer that made it, and two peers renaming at once converge on
   the last BEGIN instead of renaming each other's entries back and forth. Limit accepted: two
   peers changing different entries of the same board at once keep only the last BEGIN's version
-  of the other's entry.
+  of the other's entry, and another peer's edit that returns to a roster this peer gave before
+  is grown back to this peer's roster.
 - **Re-join after a reboot:** the board boots on MENU with no tournament; the peer's key is
   persisted (9.2), so it reconnects unasked, sees STATUS 0, and extends its tournament to the
   board again as above, with a new `log_epoch` (20.4). A peer re-extends only a board whose link
