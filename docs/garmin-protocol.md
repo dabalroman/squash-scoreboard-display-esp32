@@ -1563,9 +1563,9 @@ The tombstone: rev 0 -> 1, flags 0x03 DELETED + OFFLINE, everything else kept. T
 ```
 END: changes_to 4; no tombstone dropped yet.
 
-**End releases a board**
+**BACK leaves a board after the pull**
 
-Board 2 after sync_merge (changes_to 3), on the tablet's connection of sync_begin: after BEGIN (seq 1) it ACKed up to 1 (seq 2), which armed the unsynced guard. The tablet's End on board 2: BACK toward MENU is refused while the board holds un-ACKed changes, so the tablet pulls, ACKs, and the board leaves.
+Board 2 after sync_merge (changes_to 3), on the tablet's connection of sync_begin: after BEGIN (seq 1) it ACKed up to 1 (seq 2), which armed the unsynced guard. A peer takes board 2 out by BACK: BACK toward MENU is refused while the board holds un-ACKed changes, so the peer pulls, ACKs, and the board leaves. (End no longer does this: it pulls, ACKs and hangs up, 20.6.)
 
 `sync_leave/back_1` - COMMAND write:
 ```
@@ -2141,10 +2141,13 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
   every command answers BUSY. Unarmed or clear, both leave at once.
 - **Fob long C** on a board that joined leaves only that board; the other peers keep the
   tournament.
-- **A peer's End** releases every board (16.15 `sync_leave`): pull, ACK, then BACK until MENU
-  (MATCH_START -> CHOOSE_PLAYERS -> MENU; BACK never acts on PLAYING, so End waits for the game).
-  Removing one board from a tournament is End for that board only. A board out of reach keeps
-  the tournament until a person leaves it.
+- **A peer's End** takes a last pull + ACK from every board it is connected to, then hangs up; it
+  sends no BACK and waits for no board in a game or out of reach. Every board keeps the tournament
+  until a person leaves it on the board (hold C) or it reboots. Removing one board from a tournament
+  only drops that board's link the same way, without the pull.
+- **Leaving by BACK** (16.15 `sync_leave`): BACK steps toward MENU (MATCH_START -> CHOOSE_PLAYERS ->
+  MENU) and is refused while the board holds un-ACKed changes, so a peer that wants a board out pulls
+  and ACKs first. BACK never acts on PLAYING.
 
 ### 20.7 SET_SIDE
 

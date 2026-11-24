@@ -1321,12 +1321,12 @@ scenarios:
 
   - id: sync_leave
     section: "16.15"
-    title: End releases a board
+    title: BACK leaves a board after the pull
     goal: >-
       Board 2 after sync_merge (changes_to 3), on the tablet's connection of sync_begin: after BEGIN
-      (seq 1) it ACKed up to 1 (seq 2), which armed the unsynced guard. The tablet's End on board 2: BACK toward
-      MENU is refused while the board holds un-ACKed changes, so the tablet pulls, ACKs, and the board
-      leaves.
+      (seq 1) it ACKed up to 1 (seq 2), which armed the unsynced guard. A peer takes board 2 out by BACK:
+      BACK toward MENU is refused while the board holds un-ACKed changes, so the peer pulls, ACKs, and
+      the board leaves. (End no longer does this: it pulls, ACKs and hangs up, 20.6.)
     steps:
       - step: back_1
         direction: watch -> board
