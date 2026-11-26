@@ -28,7 +28,7 @@ public:
             Colors::Violet,                              // Brightness
             buzzerColor(buzzerMode),                    // Buzzer
             enableDevMode ? Colors::Green : Colors::Red, // Dev Mode
-            Colors::Blue,                                // Garmin (a sub-menu, not a switch)
+            Colors::Blue,                                // Bluetooth (a sub-menu, not a switch)
             Colors::Pink,                                // Reboot
             Colors::Aqua,                                // Return
         };

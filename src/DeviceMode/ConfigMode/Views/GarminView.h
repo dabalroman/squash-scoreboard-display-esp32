@@ -12,7 +12,7 @@
 #include "Garmin/GarminService.h"
 
 /**
- * CONFIG's GARMIN sub-screen: the enable toggle (live, no reboot), pairing, forgetting
+ * CONFIG's BLUETOOTH sub-screen: the enable toggle (live, no reboot), pairing, forgetting
  * every watch, and the way back. Paired / connected counts sit in the e-paper footer
  * (on V1's OLED, the paired count on the top strip; the badge carries the connected one).
  */

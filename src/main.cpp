@@ -425,7 +425,7 @@ void setup() {
     // Last, after the web server and OTA are up: init runs in a core-0 task and never
     // blocks here, and a BLE failure only leaves the feature off.
     if (Board::IS_BENCH && !garminService.isEnabled()) {
-        garminService.setEnabled(true);   // no fob reaches CONFIG > GARMIN; starts BLE as well
+        garminService.setEnabled(true);   // no fob reaches CONFIG > BLUETOOTH; starts BLE as well
     } else if (garminService.isEnabled()) {
         garminService.begin();
     }

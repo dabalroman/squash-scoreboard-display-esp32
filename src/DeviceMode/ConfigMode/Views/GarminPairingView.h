@@ -13,7 +13,7 @@
  * code on all three displays and the time left on the OLED and the e-paper.
  *
  * The outcome is a ring on the LEDs while the OLED and e-paper keep the code: green on
- * success, then out of CONFIG to the sport menu; red on expiry, then back to GARMIN.
+ * success, then out of CONFIG to the sport menu; red on expiry, then back to BLUETOOTH.
  * C/D leave at once, with no ring.
  */
 class GarminPairingView final : public View {

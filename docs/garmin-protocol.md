@@ -353,8 +353,8 @@ all", NVS wiped): the watch shows "pair again" rather than "untrusted".
 
 ## 9. Pairing
 
-1. User opens the board's settings (OPCJE; CONFIG on an English board) > GARMIN and picks PARUJ
-   (Pair); if GARMIN is off, the board turns AKTYWNY (Enabled) on and opens the window once BLE
+1. User opens the board's settings (OPCJE; CONFIG on an English board) > BLUETOOTH and picks PARUJ
+   (Pair); if Bluetooth is off, the board turns AKTYWNY (Enabled) on and opens the window once BLE
    is up. The window is 120 s; the board draws a
    code, shows it on the LEDs, OLED and e-paper, and advertises `PAIRING` + code.
 2. Watch pairing screen lists matching advertisers (4.4 step 3) with their codes; the user picks

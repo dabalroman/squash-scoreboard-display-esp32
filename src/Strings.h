@@ -43,13 +43,13 @@ namespace Str {
     constexpr const char *const CONFIG_OPTION_DEV_MODE_OLED = "Dev Mode";
     constexpr const char *const CONFIG_OPTION_REBOOT_OLED = " [RESTART]";
     constexpr const char *const CONFIG_OPTION_RETURN_OLED = " [COFNIJ]";
-    constexpr const char *const CONFIG_ROW_GARMIN_LABEL = "GARMIN";
-    constexpr const char *const CONFIG_OPTION_GARMIN_OLED = "GARMIN";
+    constexpr const char *const CONFIG_ROW_GARMIN_LABEL = "BLUETOOTH";
+    constexpr const char *const CONFIG_OPTION_GARMIN_OLED = "BLUETOOTH";
 
-    // GARMIN sub-screen (CONFIG) and its pairing screen. Counts use the label-colon
+    // BLUETOOTH sub-screen (CONFIG) and its pairing screen. Counts use the label-colon
     // form (see PLAYERS_FOOTER_COUNT_FMT). The e-paper title bar holds ~8 bold
     // characters, so the pairing screen is PARUJ, not PAROWANIE.
-    constexpr const char *const GARMIN_MENU_TITLE = "GARMIN";
+    constexpr const char *const GARMIN_MENU_TITLE = "BLUETOOTH";
     constexpr const char *const GARMIN_ROW_ENABLED_LABEL = "AKTYWNY";
     constexpr const char *const GARMIN_ROW_PAIR_LABEL = "PARUJ";
     constexpr const char *const GARMIN_ROW_FORGET_LABEL = "ZAPOMNIJ";
@@ -138,8 +138,7 @@ namespace Str {
     constexpr const char *const LED_CONFIG_BUZZER = "buZZ";
     constexpr const char *const LED_CONFIG_REBOOT = "rESt";
     constexpr const char *const LED_CONFIG_RETURN = "CoFn";
-    // GARMIN's 4-letter prefix needs an M; the 3-letter one maps, like "otA".
-    constexpr const char *const LED_CONFIG_GARMIN = "GAr";
+    constexpr const char *const LED_CONFIG_GARMIN = "bt";
     // No V on the LEDs: a 7-segment u stands in for it.
     constexpr const char *const LED_CONFIG_DEV_MODE = "dEu";
     constexpr const char *const LED_GARMIN_ON = "on";
@@ -176,11 +175,11 @@ namespace Str {
     constexpr const char *const CONFIG_OPTION_DEV_MODE_OLED = "Dev Mode";
     constexpr const char *const CONFIG_OPTION_REBOOT_OLED = " [Reboot]";
     constexpr const char *const CONFIG_OPTION_RETURN_OLED = " [Return]";
-    constexpr const char *const CONFIG_ROW_GARMIN_LABEL = "Garmin";
-    constexpr const char *const CONFIG_OPTION_GARMIN_OLED = "Garmin";
+    constexpr const char *const CONFIG_ROW_GARMIN_LABEL = "Bluetooth";
+    constexpr const char *const CONFIG_OPTION_GARMIN_OLED = "Bluetooth";
 
-    // GARMIN sub-screen (CONFIG) and its pairing screen
-    constexpr const char *const GARMIN_MENU_TITLE = "GARMIN";
+    // BLUETOOTH sub-screen (CONFIG) and its pairing screen
+    constexpr const char *const GARMIN_MENU_TITLE = "BLUETOOTH";
     constexpr const char *const GARMIN_ROW_ENABLED_LABEL = "Enabled";
     constexpr const char *const GARMIN_ROW_PAIR_LABEL = "Pair";
     constexpr const char *const GARMIN_ROW_FORGET_LABEL = "Forget all";
@@ -254,7 +253,7 @@ namespace Str {
     constexpr const char *const LED_CONFIG_BUZZER = "buZZ";
     constexpr const char *const LED_CONFIG_REBOOT = "boot";
     constexpr const char *const LED_CONFIG_RETURN = "rEtu";
-    constexpr const char *const LED_CONFIG_GARMIN = "GAr";
+    constexpr const char *const LED_CONFIG_GARMIN = "bt";
     // No V on the LEDs: a 7-segment u stands in for it.
     constexpr const char *const LED_CONFIG_DEV_MODE = "dEu";
     constexpr const char *const LED_GARMIN_ON = "on";
