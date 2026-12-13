@@ -22,6 +22,8 @@ Deviations from the locked task decisions are listed in [Open questions](#17-ope
   challenge-response over a per-watch 16-byte key issued in a user-opened pairing window.
 - The feature ("Garmin App Remote") is opt-in, off by default, and independent of Dev Mode.
   While enabled, the board advertises from boot.
+- What a board does beyond the frame layouts (timing, the screen state machine, the sport
+  rules) is listed as numbered requirements in [Board behaviour](#21-board-behaviour).
 
 ## 2. Conventions
 
@@ -377,7 +379,8 @@ it only makes the user pick the board in front of them. The key crosses the air 
 once, inside the user-opened window - an accepted risk. Security rests on the keys, never on the
 protocol being secret: this spec is public.
 
-The 10 s unauthenticated timeout restarts when a pairing result is delivered.
+The 10 s unauthenticated timeout restarts when a key is issued (an OK result). The board's pairing
+rules: B15-B19 ([21.1](#211-link-pairing-and-timing)).
 
 ### 9.1 PAIRING frames
 
@@ -451,26 +454,26 @@ The arguments depend on the command id (commands.yaml).
 <!-- Do not edit: generated from docs/protocol/ by `python helpers/check_protocol.py build`. -->
 | Id | Name | Args | Size | Valid on | Board effect |
 |---|---|---|---|---|---|
-| `0x01` | SELECT_SPORT | `sport` uint8 | 4 | MENU | Act on a MENU row (cursor to the row + D). |
-| `0x02` | BACK | - | 3 | CHOOSE_PLAYERS, MATCH_START, INTRO, CELEBRATION, GAME_OVER, PROFILE | DeviceMode::goBack(): one step back toward the menu. |
-| `0x03` | TOGGLE_PLAYER | `uid` uint32 | 7 | CHOOSE_PLAYERS | Add or remove that profile (D on its row). |
-| `0x04` | START_TOURNAMENT | - | 3 | CHOOSE_PLAYERS | -> MATCH_START (D on START). |
-| `0x05` | SET_PAIR | `left_uid` uint32, `right_uid` uint32 | 11 | MATCH_START | Make the match between leftUid and rightUid, leftUid on the left. |
-| `0x06` | SWAP_SIDES | - | 3 | MATCH_START | Swap court sides (C). |
-| `0x07` | START_MATCH | - | 3 | MATCH_START | -> INTRO (D). |
-| `0x08` | SCORE | `side` uint8 | 4 | PLAYING | Point to that side (A / B); padel: a rally. |
-| `0x09` | UNDO | `side` uint8 | 4 | PLAYING | Undo that side's last point (C = left, D = right). |
+| `0x01` | SELECT_SPORT | `sport` uint8 | 4 | MENU | MENU -> that sport's CHOOSE_PLAYERS (our fob: cursor to the row + D). |
+| `0x02` | BACK | - | 3 | CHOOSE_PLAYERS, MATCH_START, INTRO, CELEBRATION, GAME_OVER, PROFILE | One screen back toward MENU: CHOOSE_PLAYERS -> MENU, MATCH_START -> CHOOSE_PLAYERS, INTRO / CELEBRATION / GAME_OVER -> MATCH_START, PROFILE -> MENU (our fob: long C; on PROFILE its C / D exit). |
+| `0x03` | TOGGLE_PLAYER | `uid` uint32 | 7 | CHOOSE_PLAYERS | Flips that profile in or out of the selection; the screen stays (our fob: D on its row). |
+| `0x04` | START_TOURNAMENT | - | 3 | CHOOSE_PLAYERS | CHOOSE_PLAYERS -> MATCH_START, starting or growing the tournament (our fob: D on START). |
+| `0x05` | SET_PAIR | `left_uid` uint32, `right_uid` uint32 | 11 | MATCH_START | Makes the pair leftUid (left) vs rightUid (right); the screen stays. |
+| `0x06` | SWAP_SIDES | - | 3 | MATCH_START | Swaps the pair's court sides; the screen stays (our fob: C). |
+| `0x07` | START_MATCH | - | 3 | MATCH_START | MATCH_START -> INTRO (our fob: D). |
+| `0x08` | SCORE | `side` uint8 | 4 | PLAYING | A point (padel: a rally) to that court side, uncommitted for 4 s; the screen stays until a winning commit -> CELEBRATION (our fob: A / B). |
+| `0x09` | UNDO | `side` uint8 | 4 | PLAYING | Removes that side's newest point; at 0:0 PLAYING -> MATCH_START (padel: an empty gem steps back into the previous one) (our fob: C = left, D = right). |
 | `0x0A` | SKIP | - | 3 | INTRO, CELEBRATION | INTRO -> PLAYING; CELEBRATION -> GAME_OVER. |
-| `0x0B` | NEXT_GAME | - | 3 | GAME_OVER | -> MATCH_START, same pair (C/D). |
+| `0x0B` | NEXT_GAME | - | 3 | GAME_OVER | GAME_OVER -> MATCH_START, same pair (our fob: C / D). |
 | `0x0C` | UNUSED_0C | - | - | - | Reserved; never sent. |
 | `0x0D` | SYNC | - | 3 | ALL | No state change; re-push the full state. |
-| `0x0E` | FOCUS | `target` uint32 | 7 | MENU, CHOOSE_PLAYERS | Move the board's cursor to a row without acting on it (A / B scrolling, silent). |
-| `0x0F` | ADD_OFFLINE_GAME | `uid_a` uint32, `uid_b` uint32, `score_a` uint8, `score_b` uint8 | 13 | MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | Record a game played off the board in the current tournament. |
-| `0x10` | REMOVE_OFFLINE_GAME | `tournament_id` uint32, `rev` uint16, `index` uint16 | 11 | MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | Delete a mistaken offline game from the current tournament. |
-| `0x11` | BEGIN_TOURNAMENT | `tournament_id` uint32, `sport` uint8, `count` uint8, `roster_crc` uint32 | 13 | MENU, MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | Join the board to a tournament from the staged roster, or grow its roster. |
+| `0x0E` | FOCUS | `target` uint32 | 7 | MENU, CHOOSE_PLAYERS | Moves the board's cursor to a row without acting on it; the screen stays, silent (our fob: A / B scrolling). |
+| `0x0F` | ADD_OFFLINE_GAME | `uid_a` uint32, `uid_b` uint32, `score_a` uint8, `score_b` uint8 | 13 | MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | Records a game played off the board in the current tournament; the screen stays. |
+| `0x10` | REMOVE_OFFLINE_GAME | `tournament_id` uint32, `rev` uint16, `index` uint16 | 11 | MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | Deletes a mistaken offline game from the current tournament; the screen stays. |
+| `0x11` | BEGIN_TOURNAMENT | `tournament_id` uint32, `sport` uint8, `count` uint8, `roster_crc` uint32 | 13 | MENU, MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | MENU -> MATCH_START in a tournament from the staged roster (join); on a match screen grows its roster, the screen stays. |
 | `0x12` | UNUSED_12 | - | - | - | Reserved; never sent. |
 | `0x13` | ACK_CHANGES | `tournament_id` uint32, `up_to` uint16 | 9 | CHOOSE_PLAYERS, MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | The sender has stored every change up to that change seq durably. |
-| `0x14` | SET_SIDE | `side` uint8, `uid` uint32 | 8 | MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | Put that roster entry on that court side (hot-swap). |
+| `0x14` | SET_SIDE | `side` uint8, `uid` uint32 | 8 | MATCH_START, INTRO, PLAYING, CELEBRATION, GAME_OVER | Puts that roster entry on that court side (hot-swap); the screen stays. |
 <!-- /generated: commands -->
 
 `side` other than 0/1 -> INVALID. Scoring through BLE bypasses the RF receiver's debounce;
@@ -509,7 +512,9 @@ client may send them. 0x12 is unused (UNKNOWN_CMD).
 | 5 | MALFORMED (frame too short) |
 
 A rejected command produces a state push too, so the watch can roll back an optimistic press.
-A frame with a foreign `PROTO` is dropped without any ack.
+A frame with a foreign `PROTO` is dropped without any ack. The board's command rules (queue,
+parse and status order, when the new screen shows) are B20-B26 ([21.1](#211-link-pairing-and-timing));
+every screen's commands and transitions are in [21.2](#212-screens-and-commands).
 
 ## 11. State
 
@@ -633,6 +638,9 @@ PLAYING (body 21, padel 23; 2 chunks):
 | squash, volleyball, short volleyball | games won in the match | points in the current game (temporary, as the LEDs show) | - | `Game::willWinOnNextPointScored` (committed) |
 | padel | sets won | gems in the current set | `PadelPoint` 0 Love, 1 15, 2 30, 3 40, 4 Ad (temporary); with TIEBREAK the raw tiebreak points | gem ball, `PadelGemScorer::willWinOnNextRally` |
 
+Each sport's win rule, the 4 s commit window behind UNCOMMITTED, game ball and the padel gem and
+tiebreak: [21.3](#213-sport-rules) (B53-B60).
+
 **SIDES_SWAPPED** (MATCH_START, PLAYING, INTRO, CELEBRATION, GAME_OVER; every sport): the pair now sits on
 the court sides reversed against its orientation at its first game. The board latches it per
 pair (per `Match`) when that pair's first game finishes (a game left by UNDO at 0:0 does not
@@ -715,8 +723,9 @@ the one every uid in the current state belongs to (CHOOSE_PLAYERS' selection and
 - A watch that ignores the kind (one cache slot per board) still works: it re-reads on every
   switch between a team sport and the rest.
 - While a tournament runs, its roster (the START selection, or a BEGIN_TOURNAMENT's staged list,
-  section 20.3) is the active roster of the sport's kind, in place of the stored one; the stored
-  roster returns when the board leaves the tournament. `rosterVersion` is then the tournament's
+  section 20.3) is the active roster of the sport's kind, in place of the stored one, on every
+  screen but CHOOSE_PLAYERS: its picker lists the stored profiles, so it publishes the stored
+  roster (B30). The stored roster returns when the board leaves the tournament. `rosterVersion` is then the tournament's
   `roster_crc`.
 
 <!-- generated: frames:ROSTER -->
@@ -788,6 +797,8 @@ Each read returns the entry at the cursor and advances it; past the end the curs
 | Live game records | 128 per tournament; START_MATCH / ADD_OFFLINE_GAME answer INVALID at the cap, a merged record beyond it is dropped | `RESULTS_MAX`, section 20.2 |
 | Tombstones | 32; the oldest change is dropped first | `TOMBSTONE_MAX`, section 20.2 |
 | Tournament roster | 16 entries | `TOURNAMENT_ROSTER_MAX`, section 20 (one round robin of 16 = 120 games) |
+
+The board's timing and the bounds clients allow it: [21.1](#211-link-pairing-and-timing).
 
 ## 15. Crypto availability
 
@@ -1931,7 +1942,7 @@ The peer writes entries 0 to count - 1, then sends BEGIN_TOURNAMENT. A rewritten
 | 18 | 1 | `score_b` | B's score. |
 | 19 | 1 | `flags` | Record flags. bit 0 DELETED; bit 1 OFFLINE |
 
-Applied at once by the merge rule (section 20.2): a winning record replaces the stored one and takes the next change seq; a losing or identical one is a no-op. Dropped without a trace when the connection is not bound to the running tournament, id or order is 0, a reserved flag is set, a replace carries another order than the stored record, or (live records) the uids are equal or not both in the roster, the score is not a legal finished game of the sport, or a new id would exceed the live cap (RESULTS_MAX, one less while a match runs). The writer learns of a drop by comparing games_crc (section 20.5).
+Applied at once by the merge rule (section 20.2): a winning record replaces the stored one and takes the next change seq; a losing or identical one is a no-op. Dropped without a trace when the connection is not bound to the running tournament, id or order is 0, a reserved flag is set, a replace carries another order than the stored record, or (live records) the uids are equal or not both in the roster, the score is not a legal finished game of the sport (section 21.3), or a new id would exceed the live cap (RESULTS_MAX, one less while a match runs). The writer learns of a drop by comparing games_crc (section 20.5).
 
 **Write CURSOR** (write, watch -> board, 5 B): Selects what this connection's next reads return.
 
@@ -2030,7 +2041,7 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
   dropped.
 - **Dropped writes** (no trace, no change seq): id or order 0, a reserved flag bit, a changed
   order; and for a live record: equal uids, a uid not in the roster, a score that is not a legal
-  finished game of the sport (as ADD_OFFLINE_GAME), or a new id while `RESULTS_MAX` live records
+  finished game of the sport (as ADD_OFFLINE_GAME; [21.3](#213-sport-rules) B54), or a new id while `RESULTS_MAX` live records
   exist (`RESULTS_MAX` - 1 from START_MATCH until the match's record exists, so a game played on
   the board always finds a slot). A replace of an existing id is never dropped by the cap. The
   writer sees the drop as a `games_crc` mismatch (20.5).
@@ -2171,3 +2182,216 @@ fix a wrong pick.
   creates an OFFLINE record, REMOVE_OFFLINE_GAME tombstones an OFFLINE one; RESULTS shows every
   peer's live records, so a game edited on a tablet shows up on the watch after its next read.
 - The fob's pair cycling uses the tournament roster.
+
+## 21. Board behaviour
+
+What a board must do, beyond the frame layouts of sections 3-20, so that every client (watches,
+tablets, `helpers/garmin_client.py`) treats it exactly like ours. Each requirement has a stable
+id: ids are never renumbered, and a retired one stays listed as "withdrawn". **MUST** = a client
+depends on it; **SHOULD** = what our firmware does, no client depends on the exact value;
+**MAY** = allowed either way. A time is our firmware's value; "clients allow" is how long our
+clients wait before they treat the link as dead (a board must stay well inside it). Each line
+links to the section with the detail.
+
+### 21.1 Link, pairing and timing
+
+Advertising and GATT
+
+- **B1** MUST advertise `ADV_IND` (4.1) while Bluetooth is on and fewer than `MAX_CONNECTIONS` are
+  connected, stop at 4 and resume when one drops; clients allow 10 s to see an advert ([4](#4-advertising), [14](#14-limits)).
+- **B2** MUST change the advertising only with the pairing window: `PAIRING` + code set when it
+  opens, cleared (code `0x0000`) when it closes; board id, magic and `PROTO` never change, and no
+  screen or tournament data is advertised ([4.1](#41-byte-budget---the-service-uuid-does-not-fit-beside-the-manufacturer-data)).
+- **B3** MUST keep the board id and every paired key across reboots ([9](#9-pairing)).
+- **B4** SHOULD put the service UUID and the name in `SCAN_RSP` ([4.1](#41-byte-budget---the-service-uuid-does-not-fit-beside-the-manufacturer-data)).
+- **B5** MUST expose the characteristics of section 6 with write-with-response (no
+  write-without-response) and notify (never indicate); a CCCD value without bit 0 means
+  unsubscribed ([6](#6-gatt-layout)).
+- **B6** MUST NOT need an ATT MTU exchange (every frame fits MTU 23) and MUST answer one if a client
+  asks; a write over `MAX_FRAME` MAY be refused at the ATT level (ours: Invalid Attribute Value
+  Length) ([2](#2-conventions)).
+- **B7** MUST terminate at once a connection beyond `MAX_CONNECTIONS` that gets through
+  ([14](#14-limits)).
+- **B8** MUST start every connection fresh: a new `Nb`, unauthenticated, no subscriptions, ROSTER and
+  RESULTS cursors 0, TOURNAMENT cursor STATUS and unbound, last `seq` 0, ack (0, APPLIED),
+  `stateSeq` 0, no pairing result, no heart value; commands still queued for a dropped connection
+  are dropped unanswered ([7](#7-connection-sequence-watch), [10.3](#103-sequence-numbers-and-acknowledgement)).
+- **B9** MUST behave before authentication as section 6 says (`[PROTO]` reads, discarded writes, no
+  notifies), and MUST keep a STATE CCCD written then: the full state goes out right after the proof
+  succeeds ([6](#6-gatt-layout)).
+- **B10** SHOULD end links it drops (timeout, failed proof, forget all, slot reuse) with HCI reason
+  `0x13`, and terminate every link before Bluetooth goes off; clients do not tell causes apart.
+
+Authentication
+
+- **B11** MUST disconnect a connection still unauthenticated `UNAUTH_TIMEOUT_MS` (10 s) after
+  connect; only issuing a key (an OK pairing result) restarts that timer; every handshake read and
+  write is answered at once, so a client finishes inside it (clients allow 5 s per request)
+  ([8](#8-authentication-mutual-every-connection), [9](#9-pairing)).
+- **B12** MUST evaluate only the first well-formed PROOF of a connection (19 B or more, own `PROTO`,
+  type PROOF; a malformed write does not use it up), ignore every later one, and keep the result
+  readable for the connection's life ([8.1](#81-auth-frames)).
+- **B13** MUST answer UNKNOWN_SLOT when the slot is `>= SLOT_COUNT` or holds no key, BAD_PROOF when it
+  holds a key and the MAC differs (also a slot since re-issued to another client), and disconnect
+  `FAILED_PROOF_DISCONNECT_MS` (2 s) after a failed proof; a success bumps the slot's last use
+  ([8](#8-authentication-mutual-every-connection)).
+- **B14** MUST, on "forget all", clear every slot and drop every authenticated connection at once
+  ([9](#9-pairing)).
+
+Pairing
+
+- **B15** MUST keep the window open `PAIRING_WINDOW_MS` (120 s) from opening, with a fresh code
+  0-9999 at every opening (0 is a valid code), and close it at expiry, when a connection that paired
+  in it authenticates with its new key, when the person leaves the pairing screen and when
+  Bluetooth goes off; closing wipes every unread OK result, so PAIRING then reads NONE
+  ([9](#9-pairing)).
+- **B16** MAY, on a board with no display for the code, keep the window open for good: reopened at
+  once with a fresh code at each expiry, not closed by a pairing; its PAIRING flag then never
+  clears, only the code changes ([9.2](#92-tablets)).
+- **B17** MUST answer a PAIRING request within its write (readable once the write response
+  arrives), and notify the result only to a connection that subscribed to PAIRING before the
+  request; WINDOW_CLOSED while closed, BAD_CODE on another code, the connection stays open and may
+  retry ([9.1](#91-pairing-frames)).
+- **B18** MUST issue at most one key per connection (a further matching request is ignored) and
+  persist it; FULL_RETRY MAY be answered when a key cannot be stored now (ours never sends it)
+  ([9.1](#91-pairing-frames)).
+- **B19** MUST store a new key in the lowest free slot, else in the slot used longest ago (last
+  pairing or successful proof; lowest index on a tie), and drop at once every connection
+  authenticated with a slot it re-issues; a client that pairs again gets a new slot like a
+  stranger ([9](#9-pairing)).
+
+Commands
+
+- **B20** MUST apply queued commands (all but SYNC, B22) of all connections in arrival order through one queue, one per
+  main-loop tick (ours 50 ms, depth 8; a command arriving at a full queue is answered BUSY at once);
+  clients allow 3 s for an ack ([10.3](#103-sequence-numbers-and-acknowledgement)).
+- **B21** MUST drop a COMMAND write shorter than 3 B or with a foreign `PROTO` without an ack; else a
+  `seq` equal to the connection's last one is a duplicate (nothing applied, ack unchanged, full
+  state pushed); else that `seq` becomes the last one whatever the outcome (a retry after BUSY
+  needs a new `seq`), an id not in 10.2 (0x00, 0x0C, 0x12, 0x15 and up) is UNKNOWN_CMD, a write
+  shorter than the id's size is MALFORMED, and bytes beyond it are ignored
+  ([10.3](#103-sequence-numbers-and-acknowledgement)).
+- **B22** MUST answer SYNC at once (APPLIED plus a full state push) on every screen, under an
+  overlay too ([10.2](#102-command-table)).
+- **B23** MUST check in this order: BUSY (an overlay owns the displays, or the screen is being
+  replaced), then WRONG_SCREEN (not valid on this screen, 21.2), then INVALID (argument or
+  precondition); on BOOTING and CONFIG every command but SYNC is WRONG_SCREEN, on PROFILE every
+  command but BACK ([10.3](#103-sequence-numbers-and-acknowledgement)).
+- **B24** MUST keep one ack per connection, (0, APPLIED) at connect, carried by every state pushed
+  or read until the next command replaces it; a rejected command is pushed too
+  ([11.2](#112-body)).
+- **B25** MUST show an in-mode screen change (START_TOURNAMENT, START_MATCH, SKIP, NEXT_GAME, BACK
+  on MATCH_START, INTRO, CELEBRATION, GAME_OVER, UNDO at 0:0) in the push that acks it; a change
+  of sport mode (SELECT_SPORT, BACK on CHOOSE_PLAYERS or PROFILE, BEGIN_TOURNAMENT on MENU) MAY be
+  acked in a push that still shows the old screen, the new screen following in a later push (ours:
+  one tick); clients wait for the screen, not for the ack ([10.3](#103-sequence-numbers-and-acknowledgement)).
+- **B26** SHOULD hold an overlay as briefly as ours: the low-battery message 10 s, once per entry into
+  low battery and at most every 5 min; the unsynced warning 4 s (20.6); a pending screen swap answers BUSY for at most
+  one tick; clients retry BUSY with a new `seq` ([10.3](#103-sequence-numbers-and-acknowledgement), [20.6](#206-leaving-and-end)).
+
+STATE, ROSTER, RESULTS, HEART
+
+- **B27** MUST push to every authenticated subscriber when its body, `rosterVersion` or ack changes
+  and on subscribe, at most one push per tick (ours 50 ms) with the newest content, never
+  periodically; the first push after subscribing arrives within 4 s (clients then SYNC once and
+  drop the link) ([11.1](#111-chunks-state-notify)).
+- **B28** MUST number pushes per connection from `stateSeq` 1, +1 per push, wrapping through 0, and
+  send a push's chunks back to back in index order; a chunk that fails to send ends that push and
+  the whole state goes again as a new push (ours after 200 ms) ([11.1](#111-chunks-state-notify)).
+- **B29** MUST answer a STATE read with chunk 0 of the last published body, this connection's ack
+  and the last pushed `stateSeq`, without counting it as a push ([6](#6-gatt-layout)).
+- **B30** MUST publish, on CHOOSE_PLAYERS, the stored roster of the sport's kind even while a
+  tournament runs (the picker lists stored profiles), and on every other sport screen with a
+  tournament its roster (`rosterVersion` = `roster_crc`) ([12](#12-roster-sync)).
+- **B31** SHOULD keep a stored roster unchanged while links are up (ours restarts after a profile
+  edit), so `rosterVersion` changes only with a roster switch or a tournament roster growth
+  ([12](#12-roster-sync)).
+- **B32** MUST saturate a RESULTS `turn` at 127 (bit 7 stays OFFLINE) ([19](#19-tournament-results-results)).
+- **B33** MUST relay HEART as section 18 says, values in connection-slot (0-3) order; a CCCD
+  re-enable SHOULD not reset the 1 s notify clock ([18.2](#182-when-the-board-notifies)).
+
+TOURNAMENT
+
+- **B34** MUST send a RECORD write's response only after the merge (ours waits up to 200 ms; later
+  it answers anyway) so the next STATUS shows the result; a RECORD write arriving while another is
+  still being merged MAY be dropped, which the writer sees in `games_crc` ([20.5](#205-pushing-records)).
+- **B35** MUST, from START_MATCH until that game's record exists or BACK leaves INTRO, keep one live
+  record and one change seq free for it: new live ids (RECORD, ADD_OFFLINE_GAME) stop at
+  `RESULTS_MAX` - 1 and the log is full at 65534 instead of 65535 ([20.2](#202-records-and-merge)).
+- **B36** MUST answer START_MATCH, ADD_OFFLINE_GAME and REMOVE_OFFLINE_GAME INVALID and drop RECORD
+  writes that would take a change seq (a new id, a winning replace) once the change log is full ([20.2](#202-records-and-merge)).
+- **B37** MUST store a tombstone of an unknown id after only the id, order and flag checks: no
+  roster, score or live-cap check (a full log and an unbound connection still drop it) ([20.2](#202-records-and-merge)).
+- **B38** MUST create a board game's record at the commit that wins it (21.3, B56), in the same tick
+  as CELEBRATION, so a peer that pulls on CELEBRATION finds it ([20.4](#204-pulling-changes)).
+- **B39** MUST clear the roster stage when BEGIN_TOURNAMENT answers APPLIED or INVALID; a peer stages
+  the whole roster before every BEGIN ([20](#20-tournament-sync-tournament)).
+- **B40** MAY pre-select, on entering a sport's CHOOSE_PLAYERS without a tournament, the profiles of
+  that sport's last START (ours keeps them in flash; volleyball and short volleyball share one
+  list): clients read the `selected` mask, never assume it empty ([11.3](#113-screen-data)).
+
+### 21.2 Screens and commands
+
+The board is a state machine over the screens of 11.2, the same for every sport; padel differs
+only inside PLAYING. A command not listed for a screen answers WRONG_SCREEN (after BUSY, B23),
+SYNC is valid everywhere (B22), and every INVALID changes nothing. On MATCH_START, INTRO,
+PLAYING, CELEBRATION and GAME_OVER the tournament commands (ADD_OFFLINE_GAME,
+REMOVE_OFFLINE_GAME, BEGIN_TOURNAMENT as roster growth, ACK_CHANGES, SET_SIDE) apply as 10.2 and
+20 say and never change the screen (BEGIN_TOURNAMENT with another id or sport than the running
+tournament -> INVALID, nothing changed); ACK_CHANGES is also valid on CHOOSE_PLAYERS. "-" = no command:
+the board moves by itself.
+
+| Id | Screen | Command or event | Result |
+|---|---|---|---|
+| **B41** | MENU | SELECT_SPORT / FOCUS / BEGIN_TOURNAMENT | SELECT_SPORT of a listed id -> that sport's CHOOSE_PLAYERS with no tournament; FOCUS of a listed id moves the cursor (silent); BEGIN_TOURNAMENT -> MATCH_START of its sport, joined (20.3); an id the menu does not list -> INVALID |
+| **B42** | CHOOSE_PLAYERS | TOGGLE_PLAYER / FOCUS | flips the stored profile in or out (selection order = roster order); a uid not in the stored roster, a 17th selection or un-selecting a running tournament's entry -> INVALID. FOCUS uid or 0 (START) moves the cursor; another uid -> INVALID |
+| **B43** | CHOOSE_PLAYERS | START_TOURNAMENT / BACK | START with 2 or more selected -> MATCH_START, starting the tournament (fresh id and `log_epoch`) or growing it; fewer -> INVALID. BACK -> MENU, the tournament left (20.6); INVALID while the unsynced guard holds |
+| **B44** | MATCH_START | SET_PAIR / SWAP_SIDES / START_MATCH / BACK | on entry the pair is the one last shown or chosen, else roster entries 0 (left) and 1 (right); SET_PAIR sets the pair (both in the roster and different, else INVALID); SWAP_SIDES swaps sides; START_MATCH -> INTRO (INVALID at the record cap or a full log, B35-B36); BACK -> CHOOSE_PLAYERS, tournament kept |
+| **B45** | INTRO | SKIP / BACK / - | SKIP -> PLAYING at 0:0; BACK -> MATCH_START, no game; by itself -> PLAYING when the intro ends (MUST end by itself; SHOULD within 1-2 s, ours 1.2 s, 1.6 s with a history bar) |
+| **B46** | PLAYING | SCORE / UNDO | as 21.3 (B53-B60); UNDO with nothing to remove on that side is a no-op (APPLIED); UNDO at a temporary 0:0 -> MATCH_START, the game discarded with no record (padel: B59) |
+| **B47** | PLAYING | - / BACK | -> CELEBRATION at the commit that wins the game (B56); BACK -> WRONG_SCREEN: no command discards a running game |
+| **B48** | CELEBRATION | SKIP / BACK / - | SKIP -> GAME_OVER; BACK -> MATCH_START; by itself -> GAME_OVER when the celebration ends (MUST end by itself; SHOULD as ours: 3 s, 5 s for variant 1, a game won to 0) |
+| **B49** | GAME_OVER | NEXT_GAME / BACK | both -> MATCH_START with the same pair (or the pair a SET_SIDE chose); no timeout |
+| **B50** | PROFILE | BACK / - | BACK -> MENU; by itself -> MENU after 15 min without use (SHOULD) |
+| **B51** | any sport screen | - | no match end: a board never ends a match by itself; game after game runs PLAYING -> CELEBRATION -> GAME_OVER -> MATCH_START, and `*Games` only tallies |
+| **B52** | INTRO, CELEBRATION | an overlay closing | MAY end the screen at once (ours: -> PLAYING, -> GAME_OVER) |
+
+### 21.3 Sport rules
+
+A game's score is a pair of court-side counts; padel's game is a set counted in gems. A side wins
+a game when, for its sport:
+
+| Sport | Wins at | Lead | Cap |
+|---|---|---|---|
+| squash | 11 points | 2 | none |
+| volleyball | 25 points | 2 | none |
+| short volleyball | 15 points | 2 | none |
+| padel (set) | 6 gems, or 7 (7:5; 7:6 after the tiebreak at 6:6) | 2, except 7:6 | none |
+
+- **B53** MUST use exactly these win rules ([11.3](#113-screen-data)).
+- **B54** MUST treat as a legal finished game (RECORD, ADD_OFFLINE_GAME; 20.2) a score that is won,
+  both sides at most 127, and whose winner had not already won one point earlier: squash 11:9,
+  12:10, 15:13 yes, 11:10, 12:9, 15:3 no; volleyball 25:23, 26:24 yes, 25:24, 27:24 no; short
+  volleyball 15:13 yes, 17:14 no; padel 6:4, 7:5, 7:6 yes, 6:5, 6:6, 7:4, 8:6 no. Any other score:
+  ADD_OFFLINE_GAME answers INVALID on any screen it is valid on, a live RECORD is dropped
+  ([20.2](#202-records-and-merge)).
+- **B55** MUST hold every SCORE and UNDO as uncommitted until 4000 ms after the last SCORE or UNDO
+  (each one restarts the window), then commit them all at once; UNCOMMITTED is set while any is
+  held; squash and volleyball `*Score` include them, padel gems are committed only and padel
+  points include them ([11.3](#113-screen-data)).
+- **B56** MUST end the game only at a commit whose committed score is won: inside the window the
+  screen stays PLAYING and SCORE and UNDO still apply; then -> CELEBRATION, the record created
+  (B38) and the winner's `*Games` + 1 ([11.3](#113-screen-data)).
+- **B57** MUST set GAME_BALL_LEFT / GAME_BALL_RIGHT on the committed score: that side wins on its
+  next point (padel: its gem, B58); never on a won score, never both (volleyball 24:24 neither, 25:24 the side with 25;
+  squash 10:10 neither, 10:9 the side with 10) ([11.3](#113-screen-data)).
+- **B58** MUST score padel gems by rallies with advantage: a gem is won at 4 points with a lead of 2
+  (3:3 deuce, no golden point); `*Point` 0 Love, 1 15, 2 30, 3 40 (3 points or more, except the
+  leader while both have 3 or more), 4 Ad (the leader while both have 3 or more); gem ball = that side wins the gem on its next
+  committed rally (40 against 30 or less, Ad; never at deuce) ([11.3](#113-screen-data)).
+- **B59** MUST play the padel tiebreak when the set's gems are 6:6 (TIEBREAK set exactly then):
+  points are raw rally counts, won at 7 with a lead of 2, no cap, and winning it wins the set 7:6.
+  UNDO in an empty gem steps back into the set's previous gem (its winning rally removed and
+  committed at once, whatever `side`), and at the set's start -> MATCH_START ([11.3](#113-screen-data)).
+- **B60** MUST commit a won gem as gems + 1 and points 0:0 in one state, and send CELEBRATION
+  variant 1 exactly when the loser's score is 0 ([11.3](#113-screen-data)).

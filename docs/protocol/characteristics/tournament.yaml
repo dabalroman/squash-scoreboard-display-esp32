@@ -69,7 +69,7 @@ characteristic:
         trace when the connection is not bound to the running tournament, id or order is 0, a
         reserved flag is set, a replace carries another order than the stored record, or (live
         records) the uids are equal or not both in the roster, the score is not a legal finished
-        game of the sport, or a new id would exceed the live cap (RESULTS_MAX, one less while a
+        game of the sport (section 21.3), or a new id would exceed the live cap (RESULTS_MAX, one less while a
         match runs). The writer learns of a drop by comparing games_crc (section 20.5).
       structure:
         - field: proto

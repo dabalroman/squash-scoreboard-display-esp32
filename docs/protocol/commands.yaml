@@ -4,7 +4,7 @@
 commands:
   - id: 0x01
     name: SELECT_SPORT
-    description: Act on a MENU row (cursor to the row + D).
+    description: "MENU -> that sport's CHOOSE_PLAYERS (our fob: cursor to the row + D)."
     usage: >-
       Takes any menu-entry id the MENU state lists: a sport enters its CHOOSE_PLAYERS. An id the
       menu does not list -> INVALID.
@@ -18,7 +18,7 @@ commands:
 
   - id: 0x02
     name: BACK
-    description: "DeviceMode::goBack(): one step back toward the menu."
+    description: "One screen back toward MENU: CHOOSE_PLAYERS -> MENU, MATCH_START -> CHOOSE_PLAYERS, INTRO / CELEBRATION / GAME_OVER -> MATCH_START, PROFILE -> MENU (our fob: long C; on PROFILE its C / D exit)."
     usage: >-
       CHOOSE_PLAYERS -> MENU, MATCH_START -> CHOOSE_PLAYERS, INTRO / CELEBRATION / GAME_OVER ->
       MATCH_START; PROFILE -> MENU through its C/D exit. Never on PLAYING (a game must not be
@@ -31,7 +31,7 @@ commands:
 
   - id: 0x03
     name: TOGGLE_PLAYER
-    description: Add or remove that profile (D on its row).
+    description: "Flips that profile in or out of the selection; the screen stays (our fob: D on its row)."
     usage: >-
       The watch sends it on CHOOSE_PLAYERS to flip a profile's in/out. Unknown uid, a 17th
       selection (TOURNAMENT_ROSTER_MAX) or un-selecting an entry of the running tournament's roster
@@ -45,7 +45,7 @@ commands:
 
   - id: 0x04
     name: START_TOURNAMENT
-    description: -> MATCH_START (D on START).
+    description: "CHOOSE_PLAYERS -> MATCH_START, starting or growing the tournament (our fob: D on START)."
     usage: >-
       The watch sends it on CHOOSE_PLAYERS when the user taps START. Fewer than 2 selected ->
       INVALID. With no tournament running the board starts one (fresh random tournament_id and
@@ -57,7 +57,7 @@ commands:
 
   - id: 0x05
     name: SET_PAIR
-    description: Make the match between leftUid and rightUid, leftUid on the left.
+    description: Makes the pair leftUid (left) vs rightUid (right); the screen stays.
     usage: The watch sends it on MATCH_START to pick the pair. Not both selected, or equal -> INVALID.
     see: "#102-command-table"
     valid_on: [MATCH_START]
@@ -71,7 +71,7 @@ commands:
 
   - id: 0x06
     name: SWAP_SIDES
-    description: Swap court sides (C).
+    description: "Swaps the pair's court sides; the screen stays (our fob: C)."
     usage: The watch sends it on MATCH_START to swap the pair's sides before starting.
     see: "#102-command-table"
     valid_on: [MATCH_START]
@@ -79,7 +79,7 @@ commands:
 
   - id: 0x07
     name: START_MATCH
-    description: -> INTRO (D).
+    description: "MATCH_START -> INTRO (our fob: D)."
     usage: >-
       The watch sends it on MATCH_START to start the match's intro. RESULTS_MAX live records
       already -> INVALID (the game could not be recorded). From then until the game's record is
@@ -90,7 +90,7 @@ commands:
 
   - id: 0x08
     name: SCORE
-    description: "Point to that side (A / B); padel: a rally."
+    description: "A point (padel: a rally) to that court side, uncommitted for 4 s; the screen stays until a winning commit -> CELEBRATION (our fob: A / B)."
     usage: >-
       The watch sends it on PLAYING for a scored point; side other than 0/1 -> INVALID. Scoring
       through BLE bypasses the RF receiver's debounce; seq deduplication replaces it.
@@ -104,7 +104,7 @@ commands:
 
   - id: 0x09
     name: UNDO
-    description: Undo that side's last point (C = left, D = right).
+    description: "Removes that side's newest point; at 0:0 PLAYING -> MATCH_START (padel: an empty gem steps back into the previous one) (our fob: C = left, D = right)."
     usage: >-
       The watch sends it on PLAYING to step back; at 0:0 with nothing to step back -> MATCH_START,
       as the board's C/D does.
@@ -126,7 +126,7 @@ commands:
 
   - id: 0x0B
     name: NEXT_GAME
-    description: -> MATCH_START, same pair (C/D).
+    description: "GAME_OVER -> MATCH_START, same pair (our fob: C / D)."
     usage: The watch sends it on GAME_OVER to start the next game of the same pair.
     see: "#102-command-table"
     valid_on: [GAME_OVER]
@@ -151,7 +151,7 @@ commands:
 
   - id: 0x0E
     name: FOCUS
-    description: Move the board's cursor to a row without acting on it (A / B scrolling, silent).
+    description: "Moves the board's cursor to a row without acting on it; the screen stays, silent (our fob: A / B scrolling)."
     usage: >-
       MENU: target = a menu-entry id the menu lists; CHOOSE_PLAYERS: a profile's uid, or 0 for the START
       row. A row the screen does not show -> INVALID. APPLIED also when the cursor already sits
@@ -165,10 +165,10 @@ commands:
 
   - id: 0x0F
     name: ADD_OFFLINE_GAME
-    description: Record a game played off the board in the current tournament.
+    description: Records a game played off the board in the current tournament; the screen stays.
     usage: >-
       uid_a and uid_b must both be among the tournament's selected players and differ. The score
-      must be a legal finished game of the sport (the winner reached the winning score and had not
+      must be a legal finished game of the sport (section 21.3: the winner reached the winning score and had not
       already won one point earlier: 12:10 and padel 7:6 pass, squash 15:3 does not), and fewer than
       RESULTS_MAX live records may exist. Anything else -> INVALID. The board creates a record
       (section 20.2: fresh id, rev 0, next order, OFFLINE) in the pair's own A/B order (either order
@@ -192,7 +192,7 @@ commands:
 
   - id: 0x10
     name: REMOVE_OFFLINE_GAME
-    description: Delete a mistaken offline game from the current tournament.
+    description: Deletes a mistaken offline game from the current tournament; the screen stays.
     usage: >-
       index is the game's RESULTS index. A tournament_id or rev differing from the board's (the
       client's view is stale), an index >= count, or a record without OFFLINE -> INVALID. The board
@@ -213,7 +213,7 @@ commands:
 
   - id: 0x11
     name: BEGIN_TOURNAMENT
-    description: Join the board to a tournament from the staged roster, or grow its roster.
+    description: "MENU -> MATCH_START in a tournament from the staged roster (join); on a match screen grows its roster, the screen stays."
     usage: >-
       Always: tournament_id non-zero, count 2 to TOURNAMENT_ROSTER_MAX, staged entries 0 to
       count - 1 with non-zero unique uids and printable names, roster_crc = their CRC-32. MENU:
@@ -271,7 +271,7 @@ commands:
 
   - id: 0x14
     name: SET_SIDE
-    description: Put that roster entry on that court side (hot-swap).
+    description: Puts that roster entry on that court side (hot-swap); the screen stays.
     usage: >-
       MATCH_START / INTRO / PLAYING: the current game belongs to the new pair, the score is kept,
       the colour follows the entry. CELEBRATION / GAME_OVER: sets the next game's pair only, the
