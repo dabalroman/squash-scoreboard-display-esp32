@@ -190,13 +190,15 @@ private:
     static const ModeMenuEntry *table(uint8_t &count) {
         static const ModeMenuEntry TABLE[] = {
             {Str::MODE_OPTION_PADEL_OLED, Str::MODE_OPTION_PADEL, Str::LED_MODE_PADEL,
-             DeviceModeState::PadelMode, Colors::Blue, true},
+             DeviceModeState::PadelMode, Colors::Blue, WatchSport::listed(Garmin::SportId::Padel)},
             {Str::MODE_OPTION_SQUASH_OLED, Str::MODE_OPTION_SQUASH, Str::LED_MODE_SQUASH,
              DeviceModeState::SquashMode, Colors::Green, true},
             {Str::MODE_OPTION_VOLLEYBALL_OLED, Str::MODE_OPTION_VOLLEYBALL, Str::LED_MODE_VOLLEYBALL,
-             DeviceModeState::VolleyballMode, Colors::Yellow, true},
+             DeviceModeState::VolleyballMode, Colors::Yellow,
+             WatchSport::listed(Garmin::SportId::Volleyball)},
             {Str::MODE_OPTION_SHORT_VOLLEYBALL_OLED, Str::MODE_OPTION_SHORT_VOLLEYBALL,
-             Str::LED_MODE_SHORT_VOLLEYBALL, DeviceModeState::ShortVolleyballMode, Colors::Orange, true},
+             Str::LED_MODE_SHORT_VOLLEYBALL, DeviceModeState::ShortVolleyballMode, Colors::Orange,
+             WatchSport::listed(Garmin::SportId::ShortVolleyball)},
             {Str::MODE_OPTION_PLAYERS_OLED, Str::MODE_OPTION_PLAYERS, Str::LED_MODE_PLAYERS,
              DeviceModeState::PlayerSetupMode, Colors::Aqua, Board::HAS_PLAYER_SETUP},
             {Str::MODE_OPTION_CONFIG_OLED, Str::MODE_OPTION_CONFIG, Str::LED_MODE_CONFIG,

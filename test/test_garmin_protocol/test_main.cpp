@@ -594,6 +594,34 @@ void test_command_unknown_and_dropped() {
     TEST_ASSERT_TRUE_MESSAGE(parseCommand(noSeq, 0, cmd) == CommandParse::Drop, "empty");
 }
 
+// Level 1 (spec 21.0): SYNC and the tournament commands parse as at level 2; every other id,
+// known or not, answers UNKNOWN_CMD with its seq. Unflagged parsing is level 2.
+void test_level1_command_gating() {
+    const uint8_t kept[] = {0x0D, 0x11, 0x13, 0x14};   // SYNC, BEGIN_TOURNAMENT, ACK_CHANGES, SET_SIDE
+    for (size_t k = 0; k < sizeof(kept); k++) {
+        CHECK(Level1::commandAllowed(kept[k]), "id 0x%02x kept", kept[k]);
+    }
+    WatchCommand full{}, level1{};
+    unsigned allowed = 0;
+    for (unsigned id = 0; id < 256; id++) {
+        if (Level1::commandAllowed(static_cast<uint8_t>(id))) allowed++;
+        const uint8_t frame[MAX_FRAME] = {PROTO, static_cast<uint8_t>(id), 9};
+        const CommandParse two = parseCommand(frame, MAX_FRAME, full, false);
+        const CommandParse one = parseCommand(frame, MAX_FRAME, level1, true);
+        CHECK(parseCommand(frame, MAX_FRAME, full) == two, "id 0x%02x default", id);
+        if (Level1::commandAllowed(static_cast<uint8_t>(id))) {
+            CHECK(one == two && one == CommandParse::Ok && level1.id == full.id, "id 0x%02x as level 2", id);
+        } else {
+            CHECK(one == CommandParse::UnknownCmd && level1.seq == 9, "id 0x%02x unknown at level 1", id);
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT(sizeof(kept), allowed);
+    // A short frame of a dropped id: unknown, never MALFORMED.
+    const uint8_t shortScore[] = {PROTO, 0x08, 4};
+    TEST_ASSERT_TRUE(parseCommand(shortScore, 3, level1, true) == CommandParse::UnknownCmd);
+    TEST_ASSERT_TRUE(parseCommand(shortScore, 3, full, false) == CommandParse::Malformed);
+}
+
 void test_command_arguments() {
     WatchCommand cmd{};
     const std::vector<uint8_t> setPair = hex("02 05 11 0d 0c 0b 0a 44 33 22 11");
@@ -1192,5 +1220,6 @@ int main() {
     RUN_TEST(test_sync_tombstone);
     RUN_TEST(test_sync_leave);
     RUN_TEST(test_sync_frame_edges);
+    RUN_TEST(test_level1_command_gating);
     return UNITY_END();
 }

@@ -347,6 +347,35 @@ void test_pairing_notify_only_to_subscriber() {
     TEST_ASSERT_FALSE(link.takePairingNotify(n));
 }
 
+// The link parses at this build's level (spec 21.0): level 1 acks SCORE UNKNOWN_CMD itself and
+// queues only the tournament commands; SYNC is answered at both.
+void test_commands_at_the_build_level() {
+    Link link(fakeFill, fakeWord);
+    loadSpecKeys(link);
+    authenticate(link, 1, 0);
+    link.subscribe(1, Link::Sub::State, true);
+    const WatchState s = menuState();
+    Link::Push pushes[Garmin::MAX_CONNECTIONS];
+    TEST_ASSERT_EQUAL(1, link.preparePushes(&s, 0, pushes));
+    Link::Queued q;
+
+    put(link, &Link::writeCommand, 1, "02 08 07 00");
+    TEST_ASSERT_EQUAL(!Board::IS_LEVEL1, link.takeCommand(q));
+    if (Board::IS_LEVEL1) {
+        TEST_ASSERT_EQUAL(1, link.preparePushes(&s, 50, pushes));
+        TEST_ASSERT_EQUAL(7, pushes[0].body[2]);
+        TEST_ASSERT_EQUAL(static_cast<uint8_t>(Garmin::AckStatus::UnknownCmd), pushes[0].body[3]);
+    }
+    put(link, &Link::writeCommand, 1, "02 14 08 01 01 b0 00 00");
+    TEST_ASSERT_TRUE(link.takeCommand(q));
+    TEST_ASSERT_TRUE(q.cmd.id == Garmin::CommandId::SetSide);
+    put(link, &Link::writeCommand, 1, "02 0d 09");
+    TEST_ASSERT_FALSE(link.takeCommand(q));
+    TEST_ASSERT_EQUAL(1, link.preparePushes(&s, 100, pushes));
+    TEST_ASSERT_EQUAL(9, pushes[0].body[2]);
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(Garmin::AckStatus::Applied), pushes[0].body[3]);
+}
+
 void test_commands_dedupe_and_ack() {
     Link link(fakeFill, fakeWord);
     loadSpecKeys(link);
@@ -1341,6 +1370,7 @@ int main() {
     RUN_TEST(test_pairing_window);
     RUN_TEST(test_pairing_notify_only_to_subscriber);
     RUN_TEST(test_commands_dedupe_and_ack);
+    RUN_TEST(test_commands_at_the_build_level);
     RUN_TEST(test_queue_full_busy_and_disconnect);
     RUN_TEST(test_push_spec_vector_and_retry);
     RUN_TEST(test_roster_reads);

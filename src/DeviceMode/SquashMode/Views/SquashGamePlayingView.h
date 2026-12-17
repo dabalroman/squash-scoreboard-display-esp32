@@ -1,6 +1,7 @@
 #ifndef SQUASH_MODE__GAME_PLAYING_VIEW_H
 #define SQUASH_MODE__GAME_PLAYING_VIEW_H
 
+#include "Board.h"
 #include "Strings.h"
 #include "DeviceMode/View.h"
 #include "DeviceMode/WatchSupport.h"
@@ -76,7 +77,8 @@ public:
                 remoteInputManager.preventTriggerForMs();
                 match->finishGame();
                 game = nullptr; // finishGame() freed it; the view lives until the next loop()
-                onStateChange(SquashModeState::GameCelebration);
+                // Level 1 has no celebration: GAME_OVER's view stays on PLAYING with the final score.
+                onStateChange(Board::IS_LEVEL1 ? SquashModeState::GameOver : SquashModeState::GameCelebration);
                 return;
             }
         }
@@ -102,6 +104,14 @@ public:
         lastPointScoredAtMs = now;
         shouldUpdateLedBarState = true;
         return atZero;
+    }
+
+    // Level 1's undo key: the newest standing point, either side. False with none.
+    bool undoLastPoint(const uint32_t now) {
+        GameSide side = GameSide::none;
+        if (game == nullptr || !game->getScoreHistory().newest(side)) return false;
+        undo(side, now);
+        return true;
     }
 
     void leaveToMatchStart() {

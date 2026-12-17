@@ -103,6 +103,16 @@ namespace WatchSupport {
         return p;
     }
 
+    // Level 1 after a won game (spec 21.0 B61): PLAYING with the final score, nothing pending.
+    // `match` already holds the game, so the games include it.
+    inline WatchState::Playing finalPlaying(const Match &match, const UserProfile &left, const UserProfile &right,
+                                            const uint8_t leftScore, const uint8_t rightScore) {
+        WatchState::Playing p = playing(match, left, right);
+        p.leftScore = leftScore;
+        p.rightScore = rightScore;
+        return p;
+    }
+
     // LAST_KNOWN / LAST_RIGHT (spec 11.3): the watch's BACK-key undo after a reconnect.
     // GameSide::a is the left court side in every PLAYING view.
     inline bool lastPoint(WatchState::Playing &p, const GameScoreHistory &history) {

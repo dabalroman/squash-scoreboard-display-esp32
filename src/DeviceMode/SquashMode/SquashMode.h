@@ -3,8 +3,10 @@
 
 #include <memory>
 #include "SquashModeState.h"
+#include "Board.h"
 #include "Utils.h"
 #include "DeviceMode/DeviceMode.h"
+#include "DeviceMode/Level1.h"
 #include "DeviceMode/TournamentSync.h"
 #include "DeviceMode/View.h"
 #include "Tournament/Tournament.h"
@@ -43,6 +45,43 @@ class SquashMode final : public DeviceMode {
 
     void setState(const SquashModeState newState) {
         state = newState;
+    }
+
+    /**
+     * Level 1 skips MATCH_START and INTRO (#756): a game at 0:0 for the pair SET_SIDE chose, else
+     * after a win the next pair in roster round robin, else entries 0 and 1. False without a slot.
+     */
+    bool startLevel1Game(const bool afterWin) {
+        std::vector<UserProfile *> &players = tournament.getPlayers();
+        if (players.size() < 2) return false;
+        const Match *active = tournament.getActiveMatch();
+        if (active == nullptr) {
+            tournament.chooseMatchBetween(*players[0], *players[1]);
+        } else if (afterWin && active == celebratedMatch) {
+            const int left = WatchSupport::indexOfUid(players, active->getLeftCourtSidePlayer().getUid());
+            const int right = WatchSupport::indexOfUid(players, active->getRightCourtSidePlayer().getUid());
+            uint8_t first = static_cast<uint8_t>(left < 0 ? 0 : left);
+            uint8_t second = static_cast<uint8_t>(right < 0 ? 0 : right);
+            Level1::nextPair(static_cast<uint8_t>(players.size()), first, second);
+            tournament.chooseMatchBetween(*players[first], *players[second]);
+        }
+        if (tournament.reserveMatchSlot() != Garmin::AckStatus::Applied) return false;
+        setState(SquashModeState::GamePlaying);
+        return true;
+    }
+
+    Level1::Phase level1Phase() const {
+        switch (state) {
+            case SquashModeState::MatchStartGame:
+                return Level1::Phase::NoGame;
+            case SquashModeState::GamePlaying:
+                return Level1::Phase::Running;
+            case SquashModeState::GameCelebration:
+            case SquashModeState::GameOver:
+                return Level1::Phase::Won;
+            default:
+                return Level1::Phase::Other;
+        }
     }
 
     void handleStateChange() {
@@ -105,6 +144,8 @@ class SquashMode final : public DeviceMode {
                 break;
             }
             case SquashModeState::GameOver:
+                // Level 1 comes straight from the winning commit.
+                if (Board::IS_LEVEL1) celebratedMatch = tournament.getActiveMatch();
                 activeView = std::make_unique<SquashGameOverView>(
                     celebratedMatch,
                     [this](const SquashModeState newState) { setState(newState); }
@@ -141,11 +182,40 @@ public:
         if (join != nullptr
             && tournament.join(join->tournamentId, join->sport, join->count, join->rosterCrc, join->entries)) {
             // A peer's tournament (spec 20.3): every entry selected, straight to MATCH_START.
+            if (Board::IS_LEVEL1 && startLevel1Game(false)) return;
             setState(SquashModeState::MatchStartGame);
             return;
         }
         SelectionStore::restore(SelectionStore::Sport::Squash, tournament, users);
         setState(SquashModeState::TournamentChoosePlayers);
+    }
+
+    // A USB serial key on the level-1 board (#756); main.cpp logs the answer.
+    const char *level1Key(const Level1::Key key) {
+        if (viewChangePending() || !activeView) return "busy";
+        switch (Level1::stepFor(key, level1Phase())) {
+            case Level1::Step::Score: {
+                WatchCommand score = {};
+                score.id = Garmin::CommandId::Score;
+                score.side = key == Level1::Key::PointLeft ? 0 : 1;
+                return activeView->handleWatchCommand(score) == Garmin::AckStatus::Applied ? "point" : "refused";
+            }
+            case Level1::Step::Undo:
+                // GamePlaying with no swap pending: the active view is the playing one.
+                return static_cast<SquashGamePlayingView *>(activeView.get())->undoLastPoint(millis())
+                           ? "undone"
+                           : "nothing to undo";
+            case Level1::Step::StartGame:
+                return startLevel1Game(state != SquashModeState::MatchStartGame) ? "next game" : "no game slot";
+            case Level1::Step::Leave:
+                if (tournament.unsyncedCount() > 0) {
+                    printLn("Level 1: leaving with %u unsynced changes", static_cast<unsigned>(tournament.unsyncedCount()));
+                }
+                onDeviceModeChange(DeviceModeState::ModeSwitchingMode);
+                return "left the tournament";
+            default:
+                return "not on this screen";
+        }
     }
 
     const Tournament *getTournament() const override {

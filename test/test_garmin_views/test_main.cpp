@@ -17,6 +17,7 @@
 #include "Tournament/Rules/VolleyballRules.h"
 #include "Tournament/Rules/ShortVolleyballRules.h"
 #include "DeviceMode/WatchSupport.h"
+#include "DeviceMode/Level1.h"
 #include "../common/check.h"
 #include "../common/host_globals.h"
 
@@ -1753,6 +1754,191 @@ static void test_overlay_long_c_confirm() {
     TEST_ASSERT_EQUAL(1, overlayConfirms);
 }
 
+// --- level 1 (#756, spec 21.0) ------------------------------------------------------------
+
+static void test_level1_keys_and_steps() {
+    using Level1::Key;
+    using Level1::Phase;
+    using Level1::Step;
+    TEST_ASSERT_TRUE(Level1::keyOf('a') == Key::PointLeft);
+    TEST_ASSERT_TRUE(Level1::keyOf('l') == Key::PointRight);
+    TEST_ASSERT_TRUE(Level1::keyOf('u') == Key::Undo);
+    TEST_ASSERT_TRUE(Level1::keyOf('n') == Key::NextGame);
+    TEST_ASSERT_TRUE(Level1::keyOf('q') == Key::Leave);
+    const int noise[] = {'\r', '\n', ' ', 'A', 'L', 'x', 0, -1};
+    for (const int c : noise) TEST_ASSERT_TRUE(Level1::keyOf(c) == Key::None);
+
+    TEST_ASSERT_TRUE(Level1::stepFor(Key::PointLeft, Phase::Running) == Step::Score);
+    TEST_ASSERT_TRUE(Level1::stepFor(Key::PointRight, Phase::Running) == Step::Score);
+    TEST_ASSERT_TRUE(Level1::stepFor(Key::Undo, Phase::Running) == Step::Undo);
+    TEST_ASSERT_TRUE(Level1::stepFor(Key::NextGame, Phase::Running) == Step::Refused);
+    TEST_ASSERT_TRUE(Level1::stepFor(Key::NextGame, Phase::Won) == Step::StartGame);
+    TEST_ASSERT_TRUE(Level1::stepFor(Key::NextGame, Phase::NoGame) == Step::StartGame);
+    TEST_ASSERT_TRUE(Level1::stepFor(Key::NextGame, Phase::Other) == Step::Refused);
+    const Phase notRunning[] = {Phase::NoGame, Phase::Won, Phase::Other};
+    for (const Phase p : notRunning) {
+        TEST_ASSERT_TRUE(Level1::stepFor(Key::PointLeft, p) == Step::Refused);
+        TEST_ASSERT_TRUE(Level1::stepFor(Key::Undo, p) == Step::Refused);
+    }
+    const Phase every[] = {Phase::NoGame, Phase::Running, Phase::Won, Phase::Other};
+    for (const Phase p : every) {
+        TEST_ASSERT_TRUE(Level1::stepFor(Key::Leave, p) == Step::Leave);
+        TEST_ASSERT_TRUE(Level1::stepFor(Key::None, p) == Step::Refused);
+    }
+}
+
+static void test_level1_next_pair_round_robin() {
+    const uint8_t expected[][2] = {{0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}, {0, 1}};
+    uint8_t first = 1, second = 0;   // either order in
+    for (const auto &pair : expected) {
+        Level1::nextPair(4, first, second);
+        TEST_ASSERT_EQUAL(pair[0], first);
+        TEST_ASSERT_EQUAL(pair[1], second);
+    }
+    first = 0;
+    second = 1;
+    Level1::nextPair(2, first, second);
+    TEST_ASSERT_TRUE(first == 0 && second == 1);
+    first = 3;
+    second = 3;   // not a pair: from the top
+    Level1::nextPair(4, first, second);
+    TEST_ASSERT_TRUE(first == 0 && second == 1);
+    first = 0;
+    second = 7;   // past the roster
+    Level1::nextPair(4, first, second);
+    TEST_ASSERT_TRUE(first == 0 && second == 1);
+}
+
+// MENU and a BEGIN list squash only at level 1; level 2 is unchanged. The default is this build's.
+static void test_level1_sports() {
+    DeviceModeState mode = DeviceModeState::ModeSwitchingMode;
+    TEST_ASSERT_TRUE(WatchSport::modeForSport(0x01, mode, true) && mode == DeviceModeState::SquashMode);
+    const uint8_t others[] = {0x02, 0x03, 0x04};
+    for (const uint8_t sport : others) {
+        TEST_ASSERT_FALSE(WatchSport::modeForSport(sport, mode, true));
+        TEST_ASSERT_TRUE(WatchSport::modeForSport(sport, mode, false));
+        TEST_ASSERT_EQUAL(!Board::IS_LEVEL1, WatchSport::modeForSport(sport, mode));
+        TEST_ASSERT_FALSE(WatchSport::listed(static_cast<Garmin::SportId>(sport), true));
+        TEST_ASSERT_EQUAL(!Board::IS_LEVEL1, WatchSport::listed(static_cast<Garmin::SportId>(sport)));
+    }
+
+    Rig rig;
+    BatterySensor sensor;
+    BatteryMonitor battery(sensor);
+    rig.mode.reset(new ModeSwitchingMode(rig.led, rig.back, rig.eink, rig.remote, rig.onModeChange(), battery));
+    const Body menu = rig.describe();
+    TEST_ASSERT_EQUAL(Board::IS_LEVEL1 ? 1 : 4, menu.data()[1]);
+    TEST_ASSERT_EQUAL_HEX8(0x01, menu.data()[Board::IS_LEVEL1 ? 2 : 3]);   // squash
+}
+
+static SquashMode &squashOf(Rig &rig) {
+    return *static_cast<SquashMode *>(rig.mode.get());
+}
+
+static std::string key(Rig &rig, const char c) {
+    return squashOf(rig).level1Key(Level1::keyOf(c));
+}
+
+/**
+ * The serial keys through the real squash mode, in this build's level: level 2 joins on
+ * MATCH_START and shows a win as CELEBRATION; level 1 joins on PLAYING and stays there with the
+ * final score.
+ */
+static void test_level1_keys_through_the_squash_mode() {
+    SyncRig rig;
+    const uint32_t crc = stageRoster(rig.link, 3);
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.joinFromMenu(begin(TID, 0x01, 3, crc)));
+    const Tournament *tournament = rig.mode->getTournament();
+
+    if (!Board::IS_LEVEL1) {
+        TEST_ASSERT_EQUAL_HEX8(0x11, rig.describe().screen());
+        TEST_ASSERT_EQUAL_STRING("not on this screen", key(rig, 'a').c_str());
+        TEST_ASSERT_EQUAL_STRING("next game", key(rig, 'n').c_str());
+        TEST_ASSERT_EQUAL_STRING("busy", key(rig, 'a').c_str());
+        rig.tick();
+    }
+    expectPlaying(rig, UID_T[0], UID_T[1], 0, 0);
+    TEST_ASSERT_TRUE(tournament->matchSlotReserved());
+    TEST_ASSERT_EQUAL_STRING("not on this screen", key(rig, 'n').c_str());
+
+    TEST_ASSERT_EQUAL_STRING("point", key(rig, 'a').c_str());
+    TEST_ASSERT_EQUAL_STRING("point", key(rig, 'l').c_str());
+    expectPlaying(rig, UID_T[0], UID_T[1], 1, 1);
+    TEST_ASSERT_EQUAL_STRING("undone", key(rig, 'u').c_str());   // the newest: right
+    expectPlaying(rig, UID_T[0], UID_T[1], 1, 0);
+    TEST_ASSERT_EQUAL_STRING("undone", key(rig, 'u').c_str());
+    expectPlaying(rig, UID_T[0], UID_T[1], 0, 0);
+    TEST_ASSERT_EQUAL_STRING("nothing to undo", key(rig, 'u').c_str());
+    rig.commit();
+    TEST_ASSERT_EQUAL_HEX8(0x13, rig.describe().screen());   // an undo at 0:0 leaves no game behind
+
+    // 11:0, then the commit: the record exists before the next screen is described.
+    for (int i = 0; i < 11; i++) TEST_ASSERT_EQUAL_STRING("point", key(rig, 'a').c_str());
+    TEST_ASSERT_EQUAL_STRING("refused", key(rig, 'a').c_str());   // past the won pending score
+    rig.commit();
+    TEST_ASSERT_TRUE(rig.mode->viewChangePending());
+    TEST_ASSERT_EQUAL(1, tournament->listedCount());
+    TEST_ASSERT_FALSE(tournament->matchSlotReserved());
+    rig.tick();
+    if (Board::IS_LEVEL1) {
+        expectPlaying(rig, UID_T[0], UID_T[1], 11, 0);
+        TEST_ASSERT_EQUAL_HEX8(0x00, rig.describe().data()[8]);
+    } else {
+        TEST_ASSERT_EQUAL_HEX8(0x14, rig.describe().screen());
+    }
+    TEST_ASSERT_EQUAL_STRING("not on this screen", key(rig, 'a').c_str());
+    TEST_ASSERT_EQUAL_STRING("not on this screen", key(rig, 'u').c_str());
+
+    // After a win: the next pair in round robin.
+    TEST_ASSERT_EQUAL_STRING("next game", key(rig, 'n').c_str());
+    rig.tick();
+    expectPlaying(rig, UID_T[0], UID_T[2], 0, 0);
+
+    // A pair SET_SIDE chose after the win wins over the round robin.
+    for (int i = 0; i < 11; i++) key(rig, 'l');
+    rig.commit();
+    rig.tick();
+    TEST_ASSERT_EQUAL(2, tournament->listedCount());
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.ack(TID, 0));
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(setSide(1, UID_T[1])));
+    TEST_ASSERT_EQUAL_STRING("next game", key(rig, 'n').c_str());
+    rig.tick();
+    expectPlaying(rig, UID_T[0], UID_T[1], 0, 0);
+
+    TEST_ASSERT_EQUAL(0, rig.requested.size());
+    TEST_ASSERT_EQUAL_STRING("left the tournament", key(rig, 'q').c_str());
+    TEST_ASSERT_EQUAL(1, rig.requested.size());
+    TEST_ASSERT_EQUAL(DeviceModeState::ModeSwitchingMode, rig.requested[0]);
+}
+
+// Level 1's PLAYING after a win: the final score, the games including it, nothing pending.
+static void test_level1_final_playing() {
+    UserProfile ala{0, UID_T[0], "ALA", Colors::Red};
+    UserProfile ola{1, UID_T[1], "OLA", Colors::Blue};
+    SquashRules rules;
+    TournamentLog log;
+    log.start(1);
+    Match match(0, ala, ola, &rules, &log);
+    match.setPlayersSwappedCourtSides(true);
+    Game *game = match.createGame();
+    for (int i = 0; i < 11; i++) game->scorePoint(GameSide::b);   // right = ALA
+    game->commit();
+    match.finishGame();
+
+    WatchState state;
+    state.setPlaying(WatchSupport::finalPlaying(match, ola, ala, 0, 11));
+    const Body body(state);
+    TEST_ASSERT_EQUAL(21, body.size);
+    TEST_ASSERT_EQUAL_HEX8(0x13, body.screen());
+    TEST_ASSERT_EQUAL_HEX32(UID_T[1], u32(body.data()));
+    TEST_ASSERT_EQUAL_HEX32(UID_T[0], u32(body.data() + 4));
+    TEST_ASSERT_EQUAL_HEX8(0x00, body.data()[8]);   // no UNCOMMITTED, game ball or last point
+    TEST_ASSERT_EQUAL(0, body.data()[9]);
+    TEST_ASSERT_EQUAL(1, body.data()[10]);
+    TEST_ASSERT_EQUAL(0, body.data()[11]);
+    TEST_ASSERT_EQUAL(11, body.data()[12]);
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_route_pending_is_busy_even_for_back);
@@ -1798,5 +1984,10 @@ int main(int, char **) {
     RUN_TEST(test_tournament_leave_unarmed);
     RUN_TEST(test_tournament_growth_mid_game);
     RUN_TEST(test_overlay_long_c_confirm);
+    RUN_TEST(test_level1_keys_and_steps);
+    RUN_TEST(test_level1_next_pair_round_robin);
+    RUN_TEST(test_level1_sports);
+    RUN_TEST(test_level1_keys_through_the_squash_mode);
+    RUN_TEST(test_level1_final_playing);
     return UNITY_END();
 }

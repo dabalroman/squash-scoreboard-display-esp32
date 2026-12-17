@@ -1,6 +1,7 @@
 #ifndef SQUASH_MODE__GAME_OVER_VIEW_H
 #define SQUASH_MODE__GAME_OVER_VIEW_H
 
+#include "Board.h"
 #include "Strings.h"
 #include "DeviceMode/View.h"
 #include "DeviceMode/WatchSupport.h"
@@ -128,6 +129,10 @@ public:
             return;
         }
 
+        if (Board::IS_LEVEL1) {
+            state.setPlaying(WatchSupport::finalPlaying(*match, *playerLeft, *playerRight, leftScore, rightScore));
+            return;
+        }
         state.setGameOver(WatchSupport::result(*match, gameResult, *playerLeft, *playerRight, leftScore, rightScore));
     }
 };

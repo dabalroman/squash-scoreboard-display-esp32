@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "GarminProtocol.h"
+#include "DeviceMode/Level1.h"
 
 /**
  * A parsed COMMAND write (spec 10). Views get only well-formed commands with a known id;
@@ -84,11 +85,13 @@ namespace Garmin {
 
     // Shorter than the id's layout -> Malformed; longer is fine (spec 2: trailing bytes are
     // ignored, room for compatible additions). `out.seq` is set whenever the result is acked.
-    inline CommandParse parseCommand(const uint8_t *in, const size_t len, WatchCommand &out) {
+    // `level1`: the level-2 commands are unknown (spec 21.0); GarminLink passes Board::IS_LEVEL1.
+    inline CommandParse parseCommand(const uint8_t *in, const size_t len, WatchCommand &out,
+                                     const bool level1 = false) {
         out = WatchCommand{};
         if (len < 3 || in[0] != PROTO) return CommandParse::Drop;
         out.seq = in[2];
-        const uint8_t size = commandSize(in[1]);
+        const uint8_t size = level1 && !Level1::commandAllowed(in[1]) ? 0 : commandSize(in[1]);
         if (size == 0) return CommandParse::UnknownCmd;
         if (len < size) return CommandParse::Malformed;
 

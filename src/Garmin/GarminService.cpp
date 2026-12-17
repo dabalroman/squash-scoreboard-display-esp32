@@ -10,6 +10,7 @@
 #include <freertos/task.h>
 #include <version.h>
 
+#include "Board.h"
 #include "GarminLink.h"
 #include "GarminStore.h"
 // Before the Tournament headers, which use printLn without including it.
@@ -163,7 +164,8 @@ namespace {
                     gLink.writePairing(handle, value.data(), value.size(), millis());
                     break;
                 case Chr::Heart:
-                    gLink.writeHeart(handle, value.data(), value.size(), millis());
+                    // Level 1's stub (spec 21.0): nothing relayed, so nothing is ever notified.
+                    if (!Board::IS_LEVEL1) gLink.writeHeart(handle, value.data(), value.size(), millis());
                     break;
                 case Chr::Results:
                     gLink.writeResults(handle, value.data(), value.size());
@@ -257,8 +259,11 @@ namespace {
         NimBLECharacteristic *heart = addCharacteristic(service, Garmin::HEART_UUID,
                                                         NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY,
                                                         &heartCallbacks);
-        addCharacteristic(service, Garmin::RESULTS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE,
-                          &resultsCallbacks);
+        // Level 1 has no RESULTS (spec 21.0): discovery tells a client it is absent.
+        if (!Board::IS_LEVEL1) {
+            addCharacteristic(service, Garmin::RESULTS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE,
+                              &resultsCallbacks);
+        }
         addCharacteristic(service, Garmin::TOURNAMENT_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE,
                           &tournamentCallbacks);
         service->start();

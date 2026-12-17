@@ -3,7 +3,9 @@
 
 #include <stdint.h>
 
+#include "Board.h"
 #include "DeviceMode/DeviceModeState.h"
+#include "DeviceMode/Level1.h"
 #include "GarminProtocol.h"
 
 /**
@@ -51,9 +53,15 @@ namespace WatchSport {
         return rows[0];
     }
 
+    // Whether MENU lists the sport; the level-1 board plays squash only.
+    constexpr bool listed(const Garmin::SportId sport, const bool level1 = Board::IS_LEVEL1) {
+        return !level1 || Level1::sportListed(static_cast<uint8_t>(sport));
+    }
+
     // False for None or an id no mode plays (-> INVALID on SELECT_SPORT).
-    inline bool modeForSport(const uint8_t sport, DeviceModeState &out) {
+    inline bool modeForSport(const uint8_t sport, DeviceModeState &out, const bool level1 = Board::IS_LEVEL1) {
         if (sport == static_cast<uint8_t>(Garmin::SportId::None)) return false;
+        if (!listed(static_cast<Garmin::SportId>(sport), level1)) return false;
         uint8_t count;
         const WatchModeInfo *rows = table(count);
         for (uint8_t i = 0; i < count; i++) {

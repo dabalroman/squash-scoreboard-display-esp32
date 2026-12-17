@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "Board.h"
 #include "GarminData.h"
 #include "GarminProtocol.h"
 #include "HeartRelay.h"
@@ -508,7 +509,7 @@ public:
     // Before authentication COMMAND writes are accepted and discarded (spec 6).
     void writeCommand(const uint16_t handle, const uint8_t *in, const size_t len) {
         WatchCommand cmd;
-        const Garmin::CommandParse parse = Garmin::parseCommand(in, len, cmd);
+        const Garmin::CommandParse parse = Garmin::parseCommand(in, len, cmd, Board::IS_LEVEL1);
         if (parse == Garmin::CommandParse::Drop) return;
 
         Guard g;

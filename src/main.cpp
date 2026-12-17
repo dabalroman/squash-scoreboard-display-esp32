@@ -10,6 +10,7 @@
 #include "Utils.h"
 
 #include "DeviceMode/DeviceModeState.h"
+#include "DeviceMode/Level1.h"
 #include "Display/LedDisplay/LedDisplay.h"
 #include "DeviceMode/DeviceMode.h"
 #include "DeviceMode/ConfigMode/ConfigMode.h"
@@ -630,6 +631,23 @@ void applyTournamentSync() {
     garminService.recordApplied();
 }
 
+// Level 1's own controls (#756): one key per pass from USB serial. available() and read() never
+// wait, host or not.
+static void applyLevel1Key() {
+    // Left in the buffer until the swap lands, so a key is never answered "busy" and lost.
+    if (modeChangePending || (deviceMode && deviceMode->viewChangePending())) return;
+    while (Serial.available() > 0) {
+        const int c = Serial.read();
+        const Level1::Key key = Level1::keyOf(c);
+        if (key == Level1::Key::None) continue;
+        const char *outcome = deviceMode && deviceState == DeviceModeState::SquashMode
+                                  ? static_cast<SquashMode *>(deviceMode.get())->level1Key(key)
+                                  : "no tournament";
+        printLn("Key %c: %s", static_cast<char>(c), outcome);
+        return;
+    }
+}
+
 #ifdef INPUT_DIAG
 // The level poll and the one-slot ISR flag are both read once per pass, so a long pass is
 // what delays or drops a press.
@@ -759,6 +777,10 @@ void loop() {
     // already applied above, and one requested by this command lands before the next.)
     if (garminService.running() && !longPressHandled) {
         applyWatchCommand();
+    }
+
+    if (Board::IS_LEVEL1) {
+        applyLevel1Key();
     }
 
     if (deviceMode) {
