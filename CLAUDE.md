@@ -68,6 +68,7 @@ pio device monitor                      # USB CDC serial, 115200 (both boards)
 ```
 
 The `v1_bootstrap` and `v2_bench` (bare-devkit test board, `--upload-port` only) envs are described in `.claude/rules/persistence-network.md`, `v1_ota_rmtdiag` in `platform.md`.
+`v2_bench_l1` = `v2_bench` + `LEVEL1_BOARD=1` -> `Board::IS_LEVEL1`: the level-1 reference board of spec 21.0; level-1 paths branch only on that constexpr. Score it with keys over USB serial: `python helpers/level1_keys.py <port> <keys>` (a/l point left/right, u undo, n next game, q leave).
 
 - The S3's USB-Serial/JTAG maps DTR/RTS to BOOT/EN: opening or closing a terminal can park
   the chip in `waiting for download`. Reset with `esptool.py --chip esp32s3 -p COMx --after
@@ -88,8 +89,8 @@ run on Windows - run them after touching `src/Display/LedDisplay/`, `src/Tournam
 or anything else they cover:
 
 ```powershell
-pio test -e native_v1 -e native_v2        # all suites, both boards (-f test_<name> for one)
-python helpers/check_protocol.py           # BLE protocol: YAML -> markdown + firmware/client drift (garmin.md)
+pio test -e native_v1 -e native_v2 -e native_v2_l1   # all suites, both boards (-f test_<name> for one); native_v2_l1 = level-1 flags, runs only test/test_level1*
+python helpers/check_protocol.py           # BLE protocol: YAML -> markdown + firmware/client drift (garmin.md); a protocol task is done only when check + both drift checks are green, re-run after review fixes
 python helpers/preview_glyphs.py check     # glyph table + 7-segment collapse vs V1
 python helpers/led_positions.py v1 --check; python helpers/led_positions.py v2 --check
 ```
@@ -114,7 +115,7 @@ Each has its reasoning in the rule file named after it.
 - Every AP path goes through `RemoteDevelopmentService::startApOnly()`, and `-DFASTLED_RMT_MEM_BLOCKS=4` stays a build flag: a retrying STA glitches the LEDs (`platform.md`).
 - Never grow or add a field to `PrefsData`: its size is the stored layout, and a mismatch drops brightness and the WiFi credentials. New persisted data gets its own NVS key in namespace `"ns"` (`persistence-network.md`, `roster-web.md`).
 - Never add an erase/clear/remove of a roster blob (`roster-web.md`).
-- Never erase or rewrite a stored game: `Match::finishGame()` and `Match::recordGame()` are the only writers of `gameResults`, both append-only; the only later change is `markRemoved()` setting an offline game's `removed` bit. The one exception is tablet mode's `Tournament::applyMirror()` (COMMIT_MIRROR), which rebuilds the game set from the tablet's mirror plus the un-ACKed outbox. The watch's RESULTS relies on it (`tournament.md`, `garmin.md`).
+- Never erase a game record: games live in `TournamentLog` (`src/Tournament/TournamentLog.h`), changed only by `create()` (a played or offline game) and `rewrite()` / `merge()` under the record merge rule (higher rev wins; a delete is a tombstone, the oldest evicted only past `TOMBSTONE_MAX`); `clear()` only when a new tournament starts. The watch's RESULTS and every peer's sync rely on it (`tournament.md`, `garmin.md`, spec 20).
 - Every user-visible string lives in `src/Strings.h`, both language branches, no diacritics; LED words have no W, K, M or V (`strings.md`).
 - Set brightness only through `LedDisplay`, never `FastLED.setBrightness` (`battery.md`).
 - Never write a raw NUL into a source file from a script (`eink.md`).
