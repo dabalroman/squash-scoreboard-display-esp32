@@ -504,7 +504,7 @@ void applyWatchCommand() {
         }
     } else {
         status = screenTakesIt ? deviceMode->handleWatchCommand(command) : Garmin::AckStatus::WrongScreen;
-        // Every BEGIN answer clears the stage (20.2).
+        // Ours clears the stage on every BEGIN answer; spec 20 lets BUSY / WRONG_SCREEN keep it.
         if (!screenTakesIt && command.id == Garmin::CommandId::BeginTournament) garminService.clearRosterStage();
     }
     garminService.acknowledge(handle, command.seq, status);

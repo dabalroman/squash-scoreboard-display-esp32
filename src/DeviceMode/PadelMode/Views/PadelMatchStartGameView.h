@@ -157,7 +157,7 @@ public:
 
     Garmin::AckStatus handleWatchCommand(const WatchCommand &command) override {
         if (match == nullptr) {
-            return Garmin::AckStatus::Invalid;
+            return Garmin::AckStatus::Busy;
         }
 
         switch (command.id) {

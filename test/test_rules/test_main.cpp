@@ -158,6 +158,19 @@ static void test_padel_uncommitted_rallies_ignored() {
     assertGameBall(LEFT, gameBall(tiebreak), "tiebreak 6-5, uncommitted rally undone");
 }
 
+// An undone committed rally stays in the committed score until the commit, as in squash.
+static void test_padel_undone_committed_rally_keeps_game_ball_until_commit() {
+    PadelGemScorer gem = padelScorerAt(false, 3, 0);
+    gem.undoRally(GameSide::a);
+    assertGameBall(LEFT, gameBall(gem), "gem 40:00, committed rally undone, not committed yet");
+    gem.commit();
+    assertGameBall(NOBODY, gameBall(gem), "gem 30:00 after the commit");
+
+    PadelGemScorer tiebreak = padelScorerAt(true, 6, 5);
+    tiebreak.undoRally(GameSide::a);
+    assertGameBall(LEFT, gameBall(tiebreak), "tiebreak 6-5, committed rally undone, not committed yet");
+}
+
 // ------------------------------------------------------------- on fire (#59) ---
 
 static void test_on_fire_streak_threshold() {
@@ -386,6 +399,7 @@ int main() {
     RUN_TEST(test_padel_gem_rallies);
     RUN_TEST(test_padel_tiebreak_rallies);
     RUN_TEST(test_padel_uncommitted_rallies_ignored);
+    RUN_TEST(test_padel_undone_committed_rally_keeps_game_ball_until_commit);
     RUN_TEST(test_on_fire_streak_threshold);
     RUN_TEST(test_on_fire_ignores_uncommitted_points);
     RUN_TEST(test_on_fire_opponent_uncommitted_point_does_not_break_it);

@@ -323,8 +323,9 @@ void test_pairing_window() {
 
     // A request just past the window is refused even before tick() runs.
     link.openPairing(200000);
-    putAt(link, &Link::writePairing, 1, "02 01 af 10", 320000);
-    expectFrame("02 02 01", link.readPairing(1), "late request");
+    connectWithSpecNonce(link, 5, 200000); // handle 1 is paired: its further writes are ignored
+    putAt(link, &Link::writePairing, 5, "02 01 af 10", 320000);
+    expectFrame("02 02 01", link.readPairing(5), "late request");
 }
 
 void test_pairing_notify_only_to_subscriber() {
@@ -664,6 +665,27 @@ void test_roster_kind_swap() {
     TEST_ASSERT_EQUAL_HEX32(0x150fe75b, Garmin::getU32(pushes[0].body + 4));
     put(link, &Link::writeRoster, 1, "02 03");
     expectFrame("02 03 03", link.readRoster(1), "players past the end");
+}
+
+// A failed write on an already paired connection must not overwrite the unread OK reply (key).
+void test_pairing_failed_write_keeps_unread_key() {
+    for (const bool closeWindow : {false, true}) {
+        Link link(fakeFill, fakeWord);
+        loadSpecKeys(link);
+        g_word = 4271;
+        link.openPairing(0);
+        connectWithSpecNonce(link, 2, 0);
+        g_fills.push_back(seq(0x40, 16));
+        putAt(link, &Link::writePairing, 2, "02 01 af 10", 100);
+        if (closeWindow) {
+            putAt(link, &Link::writePairing, 2, "02 01 af 10", 400000);
+        } else {
+            putAt(link, &Link::writePairing, 2, "02 01 b0 10", 200);
+        }
+        const Garmin::Frame reply = link.readPairing(2);
+        TEST_ASSERT_EQUAL(20, reply.len);
+        TEST_ASSERT_EQUAL_UINT8(0, reply.data[2]);
+    }
 }
 
 // One key per connection, and a re-issued slot drops the live connection that proved its old key.
@@ -1327,6 +1349,7 @@ int main() {
     RUN_TEST(test_results_cap);
     RUN_TEST(test_results_rev_restart);
     RUN_TEST(test_pairing_one_key_per_connection_and_rekey);
+    RUN_TEST(test_pairing_failed_write_keeps_unread_key);
     RUN_TEST(test_forget_all_drops_trust);
     RUN_TEST(test_connection_limit_and_enable);
     RUN_TEST(test_watch_sport_table);

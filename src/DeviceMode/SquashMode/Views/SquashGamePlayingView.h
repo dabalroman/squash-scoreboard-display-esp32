@@ -83,11 +83,15 @@ public:
     }
 
     // GameSide::a is the left court player in this view.
-    void score(const GameSide side, const uint32_t now) {
-        game->scorePoint(side);
+    // False when the game refused the point (a won pending score): nothing changes then.
+    bool score(const GameSide side, const uint32_t now) {
+        if (!game->scorePoint(side)) {
+            return false;
+        }
         lastPointScoredBy = side == GameSide::a ? &match->getLeftCourtSidePlayer() : &match->getRightCourtSidePlayer();
         lastPointScoredAtMs = now;
         shouldUpdateLedBarState = true;
+        return true;
     }
 
     // True when the undo came at 0:0: the caller leaves for MatchStartGame.
@@ -127,8 +131,9 @@ public:
                 if (!command.hasValidSide()) {
                     return Garmin::AckStatus::Invalid;
                 }
-                score(WatchSupport::sideOf(command), millis());
-                return Garmin::AckStatus::Applied;
+                return score(WatchSupport::sideOf(command), millis())
+                           ? Garmin::AckStatus::Applied
+                           : Garmin::AckStatus::Invalid;
             case Garmin::CommandId::Undo:
                 if (!command.hasValidSide()) {
                     return Garmin::AckStatus::Invalid;

@@ -475,13 +475,14 @@ public:
             Guard g;
             Conn *c = find(handle);
             if (c != nullptr) {
-                if (!pairing || now - pairingOpenedAt >= Garmin::PAIRING_WINDOW_MS) {
+                if (c->paired) {
+                    // One key per connection: a central must not mint keys and evict every slot.
+                    // Checked first so a failed write cannot overwrite the unread OK reply.
+                    return;
+                } else if (!pairing || now - pairingOpenedAt >= Garmin::PAIRING_WINDOW_MS) {
                     c->pairingReply = Garmin::buildPairingFail(Garmin::PairingStatus::WindowClosed);
                 } else if (code != pairingCode_) {
                     c->pairingReply = Garmin::buildPairingFail(Garmin::PairingStatus::BadCode);
-                } else if (c->paired) {
-                    // One key per connection: a central must not mint keys and evict every slot.
-                    return;
                 } else {
                     const uint8_t slot = GarminPairingStore::storeKey(data, key);
                     dataDirty = true;

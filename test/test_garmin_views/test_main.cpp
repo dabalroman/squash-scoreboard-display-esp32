@@ -187,6 +187,26 @@ static void test_route_pending_is_busy_even_for_back() {
     TEST_ASSERT_EQUAL(1, views);
 }
 
+// No match to act on (fewer than two players): every command is "not now", in every sport.
+static void test_match_start_without_match_is_busy() {
+    const CommandId ids[] = {CommandId::SetPair, CommandId::SwapSides, CommandId::StartMatch, CommandId::Score};
+    {
+        Tournament t(std::make_unique<SquashRules>());
+        SquashMatchStartGameView v(t, {}, {});
+        for (const CommandId id : ids) TEST_ASSERT_EQUAL(AckStatus::Busy, v.handleWatchCommand(cmd(id)));
+    }
+    {
+        Tournament t(std::make_unique<PadelRules>());
+        PadelMatchStartGameView v(t, {}, {});
+        for (const CommandId id : ids) TEST_ASSERT_EQUAL(AckStatus::Busy, v.handleWatchCommand(cmd(id)));
+    }
+    {
+        Tournament t(std::make_unique<VolleyballRules>());
+        VolleyballMatchStartGameView v(t, {}, {});
+        for (const CommandId id : ids) TEST_ASSERT_EQUAL(AckStatus::Busy, v.handleWatchCommand(cmd(id)));
+    }
+}
+
 // --- squash ---------------------------------------------------------------------------
 
 static void test_squash_choose_players() {
@@ -334,6 +354,27 @@ static void test_squash_playing_score_undo_and_game_ball() {
     TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Undo, 1)));
     TEST_ASSERT_EQUAL_HEX8(0x01 | 0x04 | 0x10, rig.describe().data()[8]);
     TEST_ASSERT_EQUAL(0, rig.describe().data()[12]);
+}
+
+// 10:9 committed, then two SCOREs for A inside the window: the first wins (pending 11:9), the
+// second is illegal. UNDO still works.
+static void test_squash_score_after_a_won_pending_score_is_invalid() {
+    Rig rig;
+    squashRig(rig);
+    rig.toPlaying();
+    for (int i = 0; i < 9; i++) {
+        TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Score, 0)));
+        TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Score, 1)));
+    }
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Score, 0)));
+    rig.commit();   // 10:9
+
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Score, 0)));
+    TEST_ASSERT_EQUAL(AckStatus::Invalid, rig.send(cmd(CommandId::Score, 0)));
+    TEST_ASSERT_EQUAL(AckStatus::Invalid, rig.send(cmd(CommandId::Score, 1)));
+    TEST_ASSERT_EQUAL(11, rig.describe().data()[11]);
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Undo, 0)));
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Score, 1)));   // play resumed
 }
 
 // The winning commit frees the Game (Match::finishGame) inside GamePlaying's handleInput; the
@@ -1715,10 +1756,12 @@ static void test_overlay_long_c_confirm() {
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_route_pending_is_busy_even_for_back);
+    RUN_TEST(test_match_start_without_match_is_busy);
     RUN_TEST(test_squash_choose_players);
     RUN_TEST(test_selection_restored_on_mode_entry);
     RUN_TEST(test_squash_match_start);
     RUN_TEST(test_squash_playing_score_undo_and_game_ball);
+    RUN_TEST(test_squash_score_after_a_won_pending_score_is_invalid);
     RUN_TEST(test_squash_winning_commit_through_loop);
     RUN_TEST(test_padel_set_win_through_loop);
     RUN_TEST(test_celebration_and_game_over_describe);

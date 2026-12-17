@@ -367,7 +367,9 @@ enums:
     description: Outcome of a PAIRING request.
     usage: >-
       Non-zero means the board did not deliver a key: the watch shows why and the user may retry.
-      FULL_RETRY means the key storage was busy; the watch retries at once.
+      FULL_RETRY is reserved: our board never sends it; a client that gets it re-sends the request
+      once. Our watch app shows "key storage busy" and tries again after its back-off; helpers/garmin_client.py
+      treats it like any refusal and exits.
     see: "#91-pairing-frames"
     values:
       - name: OK

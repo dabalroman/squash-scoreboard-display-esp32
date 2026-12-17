@@ -72,7 +72,7 @@ namespace TournamentSync {
         switch (command.id) {
             case Garmin::CommandId::BeginTournament: {
                 if (context == nullptr) return Garmin::AckStatus::WrongScreen;
-                // Every answer clears the stage (20.2).
+                // Ours clears the stage on every answer; spec 20 lets BUSY / WRONG_SCREEN keep it.
                 uint8_t entries[Garmin::TOURNAMENT_ROSTER_MAX * Garmin::ROSTER_ENTRY_SIZE] = {};
                 context->link.takeRosterStage(command.count, entries);
                 if (!onMatchScreen) return Garmin::AckStatus::WrongScreen;

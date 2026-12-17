@@ -83,6 +83,19 @@ class PadelGemScorer {
         return points;
     }
 
+    // The committed score a game-ball flag reads: a committed rally that was undone (`lost`) still counts
+    // until the commit, as squash's int score does.
+    uint8_t standingCommittedPoints(const GameSide side) const {
+        uint8_t points = 0;
+        for (const GameScoreHistoryEntry &entry : history.getHistory()) {
+            if (entry.side == side && (entry.status == GameScoreHistoryStatus::committed ||
+                                       entry.status == GameScoreHistoryStatus::lost)) {
+                points++;
+            }
+        }
+        return points;
+    }
+
     GameSide winnerOf(const int a, const int b) const {
         const int target = tiebreak ? TIEBREAK_TARGET : GEM_TARGET;
 
@@ -150,8 +163,8 @@ public:
     bool willWinOnNextRally(const GameSide side) const {
         if (side == GameSide::none) return false;
 
-        const int a = committedPoints(GameSide::a);
-        const int b = committedPoints(GameSide::b);
+        const int a = standingCommittedPoints(GameSide::a);
+        const int b = standingCommittedPoints(GameSide::b);
         if (winnerOf(a, b) != GameSide::none) return false;
 
         return side == GameSide::a ? winnerOf(a + 1, b) == GameSide::a : winnerOf(a, b + 1) == GameSide::b;

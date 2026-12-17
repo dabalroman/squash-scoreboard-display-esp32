@@ -71,9 +71,18 @@ public:
         return winner;
     }
 
-    void scorePoint(const GameSide side) {
+    /**
+     * False when the point is not taken: the game is won, or the pending (temporary) score
+     * already is, and only the commit or an undo may follow; a record never carries a score
+     * past its winning point.
+     */
+    bool scorePoint(const GameSide side) {
         if (winner != GameSide::none) {
-            return;
+            return false;
+        }
+
+        if (rules->checkWinner(getTemporaryScore(GameSide::a), getTemporaryScore(GameSide::b)) != GameSide::none) {
+            return false;
         }
 
         if (side == GameSide::a) {
@@ -82,7 +91,10 @@ public:
         } else if (side == GameSide::b) {
             deltaB++;
             history.scorePoint(side);
+        } else {
+            return false;
         }
+        return true;
     }
 
     void losePoint(const GameSide side) {

@@ -37,12 +37,16 @@ namespace {
     const uint8_t T2 = 1;
     const uint8_t BOARD = TournamentLog::BOARD;
 
-    // One commit: `winner` ends on winnerPoints, the other side on loserPoints.
+    // One commit: `winner` ends on winnerPoints, the other side on loserPoints (winner > loser).
     void play(Match &match, const GameSide winner, const int winnerPoints, const int loserPoints) {
         Game *game = match.createGame();
         const GameSide loser = winner == GameSide::a ? GameSide::b : GameSide::a;
-        for (int i = 0; i < loserPoints; i++) game->scorePoint(loser);
-        for (int i = 0; i < winnerPoints; i++) game->scorePoint(winner);
+        // Alternating: the loser alone ahead (padel 6:0) would be a won pending score.
+        for (int i = 0; i < loserPoints; i++) {
+            game->scorePoint(loser);
+            game->scorePoint(winner);
+        }
+        for (int i = loserPoints; i < winnerPoints; i++) game->scorePoint(winner);
         TEST_ASSERT_TRUE(game->commit() == winner);
         match.finishGame();
     }
@@ -358,6 +362,99 @@ void test_add_swapped_pair() {
     const MatchResult standing = f.tournament.getActiveMatch()->getMatchResult();
     TEST_ASSERT_EQUAL(1, standing.scoreOf(f.p(ANNA).getId()));
     TEST_ASSERT_EQUAL(1, standing.scoreOf(f.p(KRYS).getId()));
+}
+
+namespace {
+    // Win threshold a test can move, to force a committed score the real rules never reach.
+    class MovableRules final : public Rules {
+    public:
+        int8_t target = 11;
+
+        GameSide checkWinner(const int8_t a, const int8_t b) const override {
+            if (a >= target && a - b >= 2) return GameSide::a;
+            if (b >= target && b - a >= 2) return GameSide::b;
+            return GameSide::none;
+        }
+    };
+}
+
+// The 12:9 repro: a point pressed after the winning one inside the 4 s window must not land.
+void test_points_after_a_won_pending_score_are_ignored() {
+    Fixture f(new SquashRules());
+    Match &match = f.tournament.chooseMatchBetween(f.p(ANNA), f.p(KRYS));
+    Game *game = match.createGame();
+    for (int i = 0; i < 9; i++) {
+        game->scorePoint(GameSide::a);
+        game->scorePoint(GameSide::b);
+    }
+    game->scorePoint(GameSide::a);
+    TEST_ASSERT_TRUE(game->commit() == GameSide::none);   // 10:9
+    TEST_ASSERT_TRUE(game->scorePoint(GameSide::a));
+    TEST_ASSERT_FALSE(game->scorePoint(GameSide::a));      // 11:9 pending is won
+    TEST_ASSERT_FALSE(game->scorePoint(GameSide::b));
+    TEST_ASSERT_TRUE(game->commit() == GameSide::a);
+    match.finishGame();
+    expectEntry({ANNA, KRYS, 11, 9, 1}, entry(f.tournament, 0), "squash 11:9, not 12:9");
+
+    Fixture v(new VolleyballRules());
+    Match &vm = v.tournament.chooseMatchBetween(v.p(ANNA), v.p(KRYS));
+    Game *vg = vm.createGame();
+    for (int i = 0; i < 23; i++) {
+        vg->scorePoint(GameSide::a);
+        vg->scorePoint(GameSide::b);
+    }
+    vg->scorePoint(GameSide::a);
+    TEST_ASSERT_TRUE(vg->commit() == GameSide::none);   // 24:23
+    TEST_ASSERT_TRUE(vg->scorePoint(GameSide::a));
+    TEST_ASSERT_FALSE(vg->scorePoint(GameSide::a));
+    TEST_ASSERT_TRUE(vg->commit() == GameSide::a);
+    vm.finishGame();
+    expectEntry({ANNA, KRYS, 25, 23, 1}, entry(v.tournament, 0), "volleyball 25:23, not 26:23");
+}
+
+// 10:9, A wins pending (11:9), a point for B is refused too, UNDO reopens play.
+void test_undo_after_a_won_pending_score_resumes_play() {
+    Fixture f(new SquashRules());
+    Match &match = f.tournament.chooseMatchBetween(f.p(ANNA), f.p(KRYS));
+    Game *game = match.createGame();
+    for (int i = 0; i < 9; i++) {
+        game->scorePoint(GameSide::a);
+        game->scorePoint(GameSide::b);
+    }
+    game->scorePoint(GameSide::a);
+    TEST_ASSERT_TRUE(game->commit() == GameSide::none);   // 10:9
+    TEST_ASSERT_TRUE(game->scorePoint(GameSide::a));      // 11:9 pending
+    TEST_ASSERT_FALSE(game->scorePoint(GameSide::b));
+    game->losePoint(GameSide::a);                         // 10:9 again
+    TEST_ASSERT_EQUAL(10, game->getTemporaryScore(GameSide::a));
+    TEST_ASSERT_TRUE(game->scorePoint(GameSide::b));      // 10:10 pending, not won
+    TEST_ASSERT_TRUE(game->commit() == GameSide::none);
+    TEST_ASSERT_EQUAL(10, game->getRealScore(GameSide::b));
+}
+
+// Backstop: a committed score that is not final records the first won score of its history.
+void test_finish_game_records_the_first_won_score() {
+    MovableRules *rules = new MovableRules();
+    rules->target = 15;
+    Fixture f(rules);
+    Match &match = f.tournament.chooseMatchBetween(f.p(ANNA), f.p(KRYS));
+    Game *game = match.createGame();
+    for (int i = 0; i < 9; i++) {
+        game->scorePoint(GameSide::a);
+        game->scorePoint(GameSide::b);
+    }
+    for (int i = 0; i < 3; i++) game->scorePoint(GameSide::a);
+    TEST_ASSERT_TRUE(game->commit() == GameSide::none);   // 12:9, not won at 15
+    rules->target = 11;   // now 12:9 is won but not final
+    TEST_ASSERT_FALSE(rules->isFinalScore(12, 9));
+
+    match.finishGame();
+    expectEntry({ANNA, KRYS, 11, 9, 1}, entry(f.tournament, 0), "first won score 11:9");
+    GameResult last = {};
+    TEST_ASSERT_TRUE(match.lastGameResult(last));
+    TEST_ASSERT_EQUAL(11, last.playerAScore);
+    TEST_ASSERT_EQUAL(9, last.playerBScore);
+    TEST_ASSERT_EQUAL(f.p(ANNA).getId(), last.winnerPlayerId);
 }
 
 // A game on court while an ADD lands finishes after it; GAME_OVER still shows the played game.
@@ -1003,6 +1100,9 @@ int main() {
     RUN_TEST(test_add_invalid);
     RUN_TEST(test_add_without_match);
     RUN_TEST(test_add_swapped_pair);
+    RUN_TEST(test_points_after_a_won_pending_score_are_ignored);
+    RUN_TEST(test_undo_after_a_won_pending_score_resumes_play);
+    RUN_TEST(test_finish_game_records_the_first_won_score);
     RUN_TEST(test_live_game_after_add);
     RUN_TEST(test_last_game_result_none);
     RUN_TEST(test_remove_renumbers_and_bumps_rev);
