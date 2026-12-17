@@ -107,6 +107,13 @@ HEART_REFRESH_S = 5.0
 
 DEFAULT_KEYS = Path.home() / ".scoreboard-garmin" / "keys.json"
 
+# Session's progress lines; a caller that wants a quiet client (helpers/board_conformance.py) rebinds it.
+out = print
+
+
+class ClientError(Exception):
+    """A refused or malformed exchange; the CLI exits with its message."""
+
 
 def mac(key, tag, nonce):
     return hmac.new(key, bytes([tag]) + nonce, hashlib.sha256).digest()[:8]
@@ -449,7 +456,7 @@ class Session:
         if len(challenge) >= 3 and challenge[0] == PROTO and challenge[1] == 0x02 and challenge[2] == 0:
             # Windows keeps the BLE link up for a while after a disconnect, so a quick rerun lands
             # on the board's already-authenticated connection; it is still the same trusted link.
-            print("link already authenticated (connection reused by the OS)")
+            out("link already authenticated (connection reused by the OS)")
             return
         if len(challenge) < 10 or challenge[0] != PROTO or challenge[1] != 0x00:
             raise RuntimeError(f"unexpected AUTH read {challenge.hex(' ')}")
@@ -506,7 +513,7 @@ class Session:
         while True:
             decoded = decode_result(bytes(await self.client.read_gatt_char(RESULTS)))
             if decoded is None:
-                sys.exit("RESULTS read refused (not authenticated?)")
+                raise ClientError("RESULTS read refused (not authenticated?)")
             index, count, tid, game, rev = decoded
             if game is None:
                 return tid, count, games, rev
@@ -529,10 +536,10 @@ class Session:
                 break
             if isinstance(body, tuple):
                 continue
-            print(describe(body, self.names))
+            out(describe(body, self.names))
             if len(body) >= 4 and body[2] == seq:
                 return body
-        print(f"no state acknowledging seq {seq}")
+        out(f"no state acknowledging seq {seq}")
         return None
 
 
@@ -540,10 +547,10 @@ def build_command(name, args, seq):
     if name == "raw":
         return bytes.fromhex("".join(args))
     if name not in COMMANDS:
-        sys.exit(f"unknown command {name}; one of {', '.join(COMMANDS)} or raw")
+        raise ClientError(f"unknown command {name}; one of {', '.join(COMMANDS)} or raw")
     cmd_id, fmt = COMMANDS[name]
     if len(args) != len(fmt):
-        sys.exit(f"{name} takes {len(fmt)} argument(s)")
+        raise ClientError(f"{name} takes {len(fmt)} argument(s)")
     values = [int(a, 0) for a in args]
     return bytes([PROTO, cmd_id, seq]) + struct.pack("<" + fmt, *values)
 
@@ -884,3 +891,5 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+    except ClientError as err:
+        sys.exit(str(err))
