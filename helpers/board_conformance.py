@@ -51,7 +51,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import garmin_client as gc  # noqa: E402 (exits with a hint when bleak is missing)
 from garmin_client import PROTO  # noqa: E402
 
-SPEC_REVISION = 2
+SPEC_REVISION = 3
 SPEC_DATE = "2026-12-18"
 SPEC_PATH = Path(__file__).resolve().parent.parent / "docs" / "garmin-protocol.md"
 
@@ -160,6 +160,9 @@ REGISTRY = {
     60: Req(1, "MUST", "gem committed as gems + 1 and 0:0; CELEBRATION variant", AUTO),
     61: Req(1, "MUST", "PLAYING while a game runs, any 11.2 screen otherwise, full bodies; joined on any screen", AUTO),
     62: Req(1, "MUST", "record exists before the push after the winning commit", AUTO),
+    63: Req(1, "MUST", "no tournament: ACK_CHANGES and SET_SIDE refused, nothing changed", AUTO),
+    64: Req(1, "MUST", "ACK_CHANGES past changes_to or for another tournament: INVALID", AUTO),
+    65: Req(1, "MUST", "BEGIN_TOURNAMENT with fewer than 2 entries: INVALID", AUTO),
 }
 
 # Parts of an otherwise checked id that one PC cannot reach.
@@ -1178,6 +1181,15 @@ class Runner:
         self.check(ok, [21, 24], "a rejected command's seq becomes the last one: the same seq again is a duplicate "
                    "(not applied, ack unchanged, state pushed)", f"first {ack_name(first.ack) if first else None}, "
                    f"repeat {ack_name(dup.ack) if dup else 'no push'}")
+        side = await conn.command(CMD["set_side"], bytes([0]) + struct.pack("<I", 0x12345678))
+        ack = await conn.command(CMD["ack_changes"], struct.pack("<IH", 0x12345678, 1))
+        status = await conn.status()
+        refused = (INVALID, WRONG_SCREEN)
+        ok = (side is not None and side.ack in refused and ack is not None and ack.ack in refused
+              and status.tournament_id == 0)
+        self.check(ok, [63], "no tournament: SET_SIDE and ACK_CHANGES refused (INVALID or WRONG_SCREEN), "
+                   "STATUS still shows none", f"SET_SIDE {ack_name(side.ack) if side else 'no ack'}, ACK_CHANGES "
+                   f"{ack_name(ack.ack) if ack else 'no ack'}, STATUS id {status.tournament_id:08x}")
         if not self.menu_seen:
             return
         st = await conn.command(CMD["set_side"], bytes([9]) + struct.pack("<I", 1))
@@ -1214,8 +1226,13 @@ class Runner:
         roster = self.new_roster(3)
         two = roster[:2]
         where = screen_name(conn.last.screen) if conn.last else "?"
-        stage_check = None
+        stage_check = single = None
         if first:
+            st = await self.begin(conn, tid, sport, roster[:1])
+            single = st.ack if st else None
+            if single == APPLIED:
+                self.check(False, [65], "BEGIN_TOURNAMENT with 1 entry: INVALID", "APPLIED")
+                raise CannotRun("the board took a tournament of 1 entry")
             st = await self.begin(conn, tid, sport, two, crc=gc.roster_crc(two) ^ 1)
             bad_crc = st is not None and st.ack == INVALID
             self.sent.add(tid)
@@ -1239,6 +1256,10 @@ class Runner:
                        f"{ack_name(st.ack) if st else 'no ack'}")
             raise CannotRun(f"the board did not join a {name} tournament")
         self.ours = tid
+        if first:
+            # Reported only now: before a join of this sport, INVALID could be the sport's.
+            self.check(single == INVALID, [65], "BEGIN_TOURNAMENT with 1 entry: INVALID",
+                       ack_name(single) if single is not None else "no ack")
         if self.menu_seen:
             joined = st if st.screen != MENU else await conn.next_push(3.0)
             self.check(joined is not None and joined.screen != MENU, [61],
@@ -1432,7 +1453,11 @@ class Runner:
     async def ack_checks(self, conn, tid, first):
         if first:
             st = await conn.command(CMD["ack_changes"], struct.pack("<IH", tid ^ 1, self.end_seq))
-            self.check(st is not None and st.ack == INVALID, [34], "ACK_CHANGES for another tournament id: INVALID",
+            self.check(st is not None and st.ack == INVALID, [34, 64], "ACK_CHANGES for another tournament id: INVALID",
+                       f"{ack_name(st.ack) if st else 'no ack'}")
+            st = await conn.command(CMD["ack_changes"], struct.pack("<IH", tid, self.end_seq + 1))
+            self.check(st is not None and st.ack == INVALID, [64],
+                       f"ACK_CHANGES up to {self.end_seq + 1}, past changes_to {self.end_seq}: INVALID",
                        f"{ack_name(st.ack) if st else 'no ack'}")
         st = await conn.command(CMD["ack_changes"], struct.pack("<IH", tid, self.end_seq))
         self.check(st is not None and st.ack == APPLIED, [34], f"ACK_CHANGES up to END {self.end_seq}: APPLIED",
@@ -2036,8 +2061,8 @@ class Runner:
             self.skip([3], "board id and keys kept across a reboot", "needs --interactive (a power cycle)")
             self.skip([15], "pairing window closes when the person leaves it", "needs --interactive")
             return
-        answer = (await self.ask("B3: power-cycle the board (off, then on), press Enter once it is back; type s and "
-                                 "Enter to skip")).strip().lower()
+        answer = (await self.ask("B3: power-cycle the board (off, then on), press Enter once it is back (advertising); "
+                                 "type s and Enter to skip")).strip().lower()
         if answer == "s":
             self.skip([3], "board id and keys kept across a reboot", "skipped at the prompt")
             return
@@ -2046,14 +2071,27 @@ class Runner:
             self.check(False, [3], "after a power cycle: the same board id advertised", "board id not seen within 30 s")
             return
         self.device = found[self.board][0]
-        conn, nb = await self.fresh(settle=0.5)
-        if conn is None:
-            self.skip([3], "key kept across a reboot", "could not run: no fresh link")
-            return
-        try:
-            status, *_ = await self.prove(conn, nb)
-        finally:
-            await conn.close()
+        # Windows may still hold the pre-reboot link for a few seconds: its connect or first read fails
+        # ("operation was canceled"); a new attempt after it lets go succeeds.
+        deadline = time.monotonic() + 20.0
+        while True:
+            conn = None
+            try:
+                conn, nb = await self.fresh(settle=0.5)
+                if conn is None:
+                    self.skip([3], "key kept across a reboot", "could not run: no fresh link")
+                    return
+                status, *_ = await self.prove(conn, nb)
+                break
+            except Exception as err:  # WinRT reports a stale link in several exception types
+                if time.monotonic() > deadline:
+                    self.skip([3], "key kept across a reboot", f"could not run: {type(err).__name__}: {scrub(str(err))}")
+                    return
+                self.note(f"reconnect after the power cycle failed ({type(err).__name__}), retrying")
+                await asyncio.sleep(2.0)
+            finally:
+                if conn is not None:
+                    await conn.close()
         self.check(status == 0, [3], "after a power cycle: the same board id, the stored key still accepted",
                    f"AUTH status {status}")
 

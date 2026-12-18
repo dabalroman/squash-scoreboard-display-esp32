@@ -1,6 +1,6 @@
 # Garmin App Remote - BLE protocol (v2)
 
-Spec revision: 2 (2026-12-18)
+Spec revision: 3 (2026-12-18)
 
 Contract between the scoreboard firmware (task #80) and the Connect IQ watch app (task #81).
 Spec for task #79. Background and measurements: the POC (task #66).
@@ -649,8 +649,11 @@ PLAYING (body 21, padel 23; 2 chunks):
 | squash, volleyball, short volleyball | games won in the match | points in the current game (temporary, as the LEDs show) | - | `Game::willWinOnNextPointScored` (committed) |
 | padel | sets won | gems in the current set | `PadelPoint` 0 Love, 1 15, 2 30, 3 40, 4 Ad (temporary); with TIEBREAK the raw tiebreak points | gem ball, `PadelGemScorer::willWinOnNextRally` |
 
-Each sport's win rule, the 4 s commit window behind UNCOMMITTED, game ball and the padel gem and
-tiebreak: [21.3](#213-sport-rules) (B53-B60).
+**Temporary** score (or point) = the one shown: the committed score plus the points still held in
+the commit window (UNCOMMITTED set while any is held); "a temporary 0:0" = 0:0 shown, even
+while undone committed points wait for the commit. Each sport's win rule, the 4 s commit window behind UNCOMMITTED, game
+ball and the padel gem and tiebreak: [21.3](#213-sport-rules) (B53-B60). A level-1 board MAY leave
+GAME_BALL_*, SIDES_SWAPPED and LAST_KNOWN / LAST_RIGHT 0 ([21.0](#210-levels)).
 
 **SIDES_SWAPPED** (MATCH_START, PLAYING, INTRO, CELEBRATION, GAME_OVER; every sport): the pair now sits on
 the court sides reversed against its orientation at its first game. The board latches it per
@@ -2076,7 +2079,7 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
   `roster_crc`) - and pulls CHANGES from 1 (20.4). No question to the user.
 - **A peer extends its tournament to a board** (16.15 `sync_begin`; also a second board joining):
   STATUS shows 0 (level 2: on MENU; level 1: on any screen, B61). Stage the roster (ROSTER_ENTRY 0
-  to count - 1), BEGIN_TOURNAMENT with the id, sport and `roster_crc`: the board takes the
+  to count - 1; count 2 to `TOURNAMENT_ROSTER_MAX`, else INVALID, B65), BEGIN_TOURNAMENT with the id, sport and `roster_crc`: the board takes the
   tournament with no records, every entry selected, on MATCH_START. Read STATUS (binds), push every
   record the peer holds, tombstones included (20.5). Two peers racing: the second BEGIN finds
   MATCH_START and acts as roster growth (same id) or answers INVALID (another id); either way it
@@ -2129,7 +2132,7 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
   re-paired into another slot reads its old writes back once; merging them is a no-op. A board
   pulling from another board (later, board-to-board) authenticates into a slot like any peer.
 - **Store, then ACK.** Merge every record durably, then ACK_CHANGES with END's `seq`; the next
-  pull starts at that `seq` + 1. A lost link mid-pull resumes from the last END + 1: re-read
+  pull starts at that `seq` + 1. An `up_to` above `changes_to` answers INVALID and changes nothing (B64). A lost link mid-pull resumes from the last END + 1: re-read
   records merge as no-ops (16.15 `sync_pull`). A lost ACK costs one re-read.
 - **acked_to** is board-wide: the highest `up_to` any peer ACKed. The first ACK of a tournament
   arms the unsynced guard (20.6); a board nobody ever ACKed plays and leaves as a lone board. So
@@ -2242,8 +2245,10 @@ Level 1, in full:
 On a level-1 board an `[L1]` requirement that names a level-2 part (RESULTS cursor and heart value
 in B8, HEART in B9, overlays and PROFILE in B23, ADD_OFFLINE_GAME in B54, CELEBRATION and B38 in B56,
 CELEBRATION in B60) applies only where the board has that part; SCORE and UNDO in B55-B59 are the
-board's own point and undo input, however it takes them; GAME_BALL_LEFT / GAME_BALL_RIGHT (B57)
-MAY stay 0.
+board's own point and undo input, however it takes them. These PLAYING flags MAY stay 0 on a
+level-1 board: GAME_BALL_LEFT / GAME_BALL_RIGHT (B57), SIDES_SWAPPED, LAST_KNOWN / LAST_RIGHT (only
+a watch reads them, for its hints and its remote UNDO); a board that sets them sets them as 11.3
+says. UNCOMMITTED and TIEBREAK are required.
 
 - **B61** [L1] MUST publish PLAYING (21 B, padel 23 B) with its full 11.3 body while a game of its
   tournament runs, and only with a pair set (both uids in the roster); otherwise it MAY publish any
@@ -2259,6 +2264,17 @@ MAY stay 0.
 - **B62** [L1] MUST create a board game's record at the commit that wins it (B56), before it
   publishes any state after that commit: a peer that pulls on the first push showing the won score
   or a later screen finds it (replaces B38 at level 1) ([20.4](#204-pulling-changes)).
+- **B63** [L1] MUST refuse ACK_CHANGES and SET_SIDE while it holds no tournament, with INVALID (a
+  board without the level-2 screens) or WRONG_SCREEN (ours: no match screen), and change nothing; a
+  client treats both answers alike ([20.4](#204-pulling-changes), [20.7](#207-set_side)).
+- **B64** [L1] MUST answer ACK_CHANGES INVALID when `up_to` > `changes_to`, and when its
+  `tournament_id` or the connection's binding (20) is not the running tournament; `acked_to` and the
+  unsynced guard stay as they were. `up_to` at or below `acked_to` is a no-op (APPLIED)
+  ([20.4](#204-pulling-changes)).
+- **B65** [L1] MUST answer BEGIN_TOURNAMENT INVALID when `count` is below 2 or above
+  `TOURNAMENT_ROSTER_MAX`, when `tournament_id` is 0, and when the staged entries 0 to `count` - 1 are
+  missing, hold a zero or repeated uid or a name that is not printable ASCII, or do not match
+  `roster_crc`; nothing changes but the cleared roster stage (B39) ([20.3](#203-starting-and-joining)).
 
 Detection: no client classifies a board. Each client finds a level-2 feature it uses absent where it
 uses it (RESULTS missing from GATT discovery, UNKNOWN_CMD to a command it sends) and does without
@@ -2268,7 +2284,8 @@ comes before B23), and neither changes anything.
 
 Freeze: level 1 only grows with a `PROTO` bump; a revision may remove a level-1 requirement
 (revision 2 dropped MENU and the screen flow) without one, as every board that met the old text
-still conforms. Level 2 grows like any feature (section 5). Every new requirement or feature
+still conforms. Revision 3 let SIDES_SWAPPED and LAST_KNOWN / LAST_RIGHT stay 0 and wrote down as
+B63-B65 the refusals that `commands.yaml` (each command's `usage`) and our boards already gave. Level 2 grows like any feature (section 5). Every new requirement or feature
 declares its level here; ids are appended, never renumbered. An implementer pins to the spec
 revision under the title.
 
@@ -2322,7 +2339,7 @@ Pairing
 - **B15** [L1] MUST keep the window open `PAIRING_WINDOW_MS` (120 s) from opening, with a fresh code
   0-9999 at every opening (0 is a valid code), and close it at expiry, when a connection that paired
   in it authenticates with its new key, when the person leaves the pairing screen and when
-  Bluetooth goes off; closing wipes every unread OK result, so PAIRING then reads NONE
+  Bluetooth goes off; closing wipes every OK result, read or not, so PAIRING then reads NONE
   ([9](#9-pairing)).
 - **B16** [L1] MAY, on a board with no display for the code, keep the window open for good: reopened at
   once with a fresh code at each expiry, not closed by a pairing; its PAIRING flag then never
@@ -2361,7 +2378,7 @@ Commands
   command but BACK ([10.3](#103-sequence-numbers-and-acknowledgement)). The screen rules
   (WRONG_SCREEN, and BOOTING / CONFIG / PROFILE as busy) are level 2: a board without the level-2
   screens (21.2) answers BEGIN_TOURNAMENT APPLIED or INVALID whatever screen it publishes (B61),
-  never WRONG_SCREEN.
+  never WRONG_SCREEN. ACK_CHANGES and SET_SIDE with no tournament: B63.
 - **B24** [L1] MUST keep one ack per connection, (0, APPLIED) at connect, carried by every state pushed
   or read until the next command replaces it; a rejected command is pushed too
   ([11.2](#112-body)).
@@ -2470,7 +2487,9 @@ a game when, for its sport:
   answers INVALID until the commit (padel MAY take it: a gem is decided at the commit); UNDO still applies (11:9 held, UNDO -> 10:9, play resumes).
 - **B56** [L1] MUST end the game only at a commit whose committed score is won: inside the window the
   screen stays PLAYING and SCORE and UNDO still apply (squash and volleyball SCORE not once the held score is won, B55);
-  then -> CELEBRATION, the record created (B38) and the winner's `*Games` + 1
+  then -> CELEBRATION, the record created (B38) and the winner's `*Games` + 1 (level 1: the record
+  per B62, then PLAYING at the won committed score, as ours, or any screen B61 allows; the B60 variant
+  belongs to a CELEBRATION body only)
   ([11.3](#113-screen-data)). The record MUST carry a legal final score (B54): a board never stores 12:9 for a game won at 11:9.
 - **B57** [L2] MUST set GAME_BALL_LEFT / GAME_BALL_RIGHT on the committed score: that side wins on its
   next point (padel: its gem, B58); never on a won score, never both (volleyball 24:24 neither, 25:24 the side with 25;

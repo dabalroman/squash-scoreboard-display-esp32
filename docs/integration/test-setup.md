@@ -80,6 +80,11 @@ pairing screen) and watches the board; do it, then the run goes on. Only an
 `--interactive` run counts: without it, `Level 1: PASS` can be printed while the game checks were
 never run (they show as `not checked`).
 
+The `>>>` steps read stdin: a person presses Enter, or a script answers them by piping the runner's
+stdin (for example a script that watches the runner's output, scores the board over its serial
+port when asked to play a game, then writes a newline). For the power-cycle step, answer once the
+board advertises again; the runner retries the reconnect for up to 20 s.
+
 ### Reading the output
 
 One line per check:
@@ -140,6 +145,14 @@ adb -s <serial> logcat -s ScbdTrace board probe ble BluetoothGatt
 
 `ScbdTrace` is the frame trace; the other tags carry the tablet's session decisions (a line
 containing `violation ` means your board broke a rule) and Android's GATT errors.
+
+A coding agent may drive the app itself over adb instead of asking a person: `adb shell input tap
+<x> <y>` / `input text`, `adb shell uiautomator dump` (then `adb pull` the XML) to find the buttons,
+`adb exec-out screencap -p > screen.png` to look, `adb shell svc bluetooth disable` / `enable` for
+the Bluetooth-toggle step, and the logcat line above. It never touches what is not its own: other
+tournaments and saved players in the app stay as they are (delete only the test tournament it
+started, from the app's History), and the app's data is never cleared (`pm clear`) nor the app
+uninstalled.
 
 Run the runner and the tablet one after the other, not at once: the runner needs the board with
 no tournament. On Windows one link per board is shared between processes, so two PC tools

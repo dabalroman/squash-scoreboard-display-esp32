@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Holds the BLE protocol v1 to its one definition, docs/protocol/*.yaml (dialect: docs/protocol/README.md).
+"""Holds the BLE protocol v2 to its one definition, docs/protocol/*.yaml (dialect: docs/protocol/README.md).
 
   python helpers/check_protocol.py                 check the YAML, its scenarios and the markdown's generated regions
   python helpers/check_protocol.py build           rewrite the generated regions of docs/garmin-protocol.md

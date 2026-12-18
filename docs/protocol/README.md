@@ -1,4 +1,4 @@
-# Protocol v1 - machine-readable definition
+# Protocol v2 - machine-readable definition
 
 The wire facts of [garmin-protocol.md](../garmin-protocol.md) (layouts, constants, commands,
 worked examples) are written here once, in the style of the Bluetooth SIG's GATT Specification

@@ -1,10 +1,20 @@
 # Integrator kit: a third-party scoreboard on our protocol
 
-Written against Spec revision: 2 (2026-12-18) (`docs/garmin-protocol.md`, line 3).
+Written against Spec revision: 3 (2026-12-18) (`docs/garmin-protocol.md`, line 3).
 
 For whoever builds the board side of a scoreboard (firmware, own toolchain, an ESP32-S3 or similar)
 so that our tablet runs it in a tournament next to our boards. If you are a coding agent, read
 [agent-prompt.md](agent-prompt.md) first.
+
+## What the product is
+
+A score display at a squash, volleyball or padel court: the players score points on the board (our
+boards: buttons and a remote fob), and the board shows the live score. A tablet at the club (an
+always-on Android kiosk app) runs a tournament: it holds the roster and the game list, extends the
+tournament to up to 4 boards over Bluetooth LE, sets which pair plays on each board, and collects
+every finished game into its results table. A Garmin watch can connect too, to show the score (and,
+on a level-2 board, to score). Level 1 is the tablet part: your board joins the tablet's tournament,
+shows the pair it is given, scores the game and hands the finished game back.
 
 The spec is the only source of truth. This kit says where to look and how to test; it restates no
 rule. Where this page and the spec differ, the spec wins.
@@ -60,6 +70,12 @@ the spec differ, the spec wins, and the difference is a gap to report (below).
 If something is unclear, contradicts itself or cannot be built as written, stop that part and write
 it up: the spec section, the B id, what is unclear, the runner lines if any. Send it directly to the
 person who gave you this kit. Do not open a public issue.
+
+## A tip for the Arduino core 2.0.17 + NimBLE-Arduino 1.4 stack
+
+Not a rule, one integrator's finding: NimBLE-Arduino 1.4 has no notify to one connection with a
+return code (its `notify()` goes to every subscriber). For per-connection notifies (PAIRING, B17;
+STATE to one client) call NimBLE's `ble_gattc_notify_custom(conn_handle, attr_handle, om)` directly.
 
 ## Files
 
