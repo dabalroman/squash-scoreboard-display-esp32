@@ -97,6 +97,8 @@ python helpers/preview_glyphs.py check     # glyph table + 7-segment collapse vs
 python helpers/led_positions.py v1 --check; python helpers/led_positions.py v2 --check
 ```
 
+`docs/integration/` (the third-party integrator kit) pins the spec revision (README and checklist headers); a spec revision bump or a runner CLI change updates the kit in the same commit.
+
 - **`[env]` sets `test_ignore = *` - never remove it.** Without it a bare `pio test` builds Unity images for the firmware envs and uploads them, to V1 over OTA included.
 
 Logs: `printLn` goes to telnet (port 23) and, on both boards, to USB CDC (115200)

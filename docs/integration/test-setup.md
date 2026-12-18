@@ -1,0 +1,145 @@
+# Test setup
+
+What you need to test a board against this repo's tools. Placeholders: `COMx` (Windows) or
+`/dev/ttyACMx` (Linux) for a serial port, `<board-id>` for a board's id, `<serial>` for an adb
+device. Use your own values locally; never commit them.
+
+## 1. The PC
+
+- Python 3 and a Bluetooth LE adapter. `pip install bleak` (all BLE tools). `pip install pyserial`
+  for `level1_keys.py`. `pip install platformio` to build our reference boards.
+- Windows 10 or later (the tools were tested there only) or Linux with BlueZ (expected to work,
+  not tested).
+- Run every tool from the repo root. Keys are stored in the user's home, in
+  `~/.scoreboard-garmin/keys.json` (`--keys <file>` to choose another); never share that file.
+- Run Python with `-B` to keep `__pycache__` out of the repo.
+
+## 2. Our reference boards
+
+Two bare ESP32-S3-DevKitC-1 (N16R8) boards, built from source; no binary is in git.
+
+| Env | What | Scored by |
+|---|---|---|
+| `v2_bench_l1` | the level-1 reference board (spec 21.0): MENU lists squash only, a join goes straight to PLAYING, no RESULTS | keys over its USB serial port |
+| `v2_bench` | our full firmware (level 2) on the same hardware, pairing window always open | watch-style commands, e.g. `garmin_client.py send` |
+
+```
+pio run -e v2_bench_l1 -t upload --upload-port COMx
+pio run -e v2_bench    -t upload --upload-port COMx
+```
+
+Always pass `--upload-port`. Flash only these two envs: the others target our own hardware. Use the
+board's native USB port. Pairing: both reference boards keep the pairing window open for good (B16);
+the code changes at each expiry.
+
+### Scoring the level-1 reference board
+
+```
+python -B helpers/level1_keys.py COMx aaal          four keys, 0.2 s apart, then 1 s of log
+python -B helpers/level1_keys.py COMx n --read 3    one key, then 3 s of log
+```
+
+Keys: `a` point left, `l` point right, `u` undo, `n` next game, `q` leave the tournament. One game
+to a win needs the points, then the 4 s commit window (B55) before the game ends. The port is open
+only while the command runs.
+
+## 3. `garmin_client.py`: a client you can poke the board with
+
+Plays a client's side of the spec from the PC. `python -B helpers/garmin_client.py --help` lists
+everything; the ones you will use:
+
+```
+python -B helpers/garmin_client.py scan                list boards (shows a PAIRING code when the window is open)
+python -B helpers/garmin_client.py pair <code>         pair with the board advertising that code
+python -B helpers/garmin_client.py version             read VERSION (no auth)
+python -B helpers/garmin_client.py state               authenticate, print the state read and pushes for 5 s
+python -B helpers/garmin_client.py monitor             print every state push until Ctrl+C
+python -B helpers/garmin_client.py --board <board-id> tstatus    one board of several; read TOURNAMENT status
+```
+
+Other subcommands (`roster`, `changes`, `records`, `put`, `ack`, `join`, `send ...`) exercise
+single frames of section 20 and the commands of section 10. It is a test client, not a reference for
+what your board must do: the spec is.
+
+## 4. The conformance runner
+
+```
+python -B helpers/board_conformance.py                       the single board in range
+python -B helpers/board_conformance.py --board <board-id>    one board of several
+python -B helpers/board_conformance.py --sport squash padel  only these sports
+python -B helpers/board_conformance.py --interactive         also the checks that need a person
+python -B helpers/board_conformance.py --debug               every GATT access and push, tracebacks
+```
+
+Before a run: the board is on MENU with no tournament. If it holds one, leave it on the board (our
+level-1 reference board: `python -B helpers/level1_keys.py <port> q`) or restart the board. With no stored key
+the runner pairs once: open the pairing window first. A run takes 5-10 minutes and plays one game
+per sport. A level-1 board that scores only from its own input needs `--interactive`: the runner
+prints a line starting `>>>` asking for a step (play a game to a won score, power-cycle, leave the
+pairing screen) and watches the board; do it, then the run goes on. Only an
+`--interactive` run counts: without it, `Level 1: PASS` can be printed while the game checks were
+never run (they show as `not checked`).
+
+### Reading the output
+
+One line per check:
+
+```
+PASS|FAIL|NOT CHECKED  B<ids>  L<level>  <what>  [<why>]
+```
+
+`<ids>` are B ids of spec 21 (more than one when a check covers several), `L<level>` the level of
+the requirement. `[<why>]` appears on FAIL (what the board did instead) and NOT CHECKED (why the
+runner could not check it, e.g. it needs a second connection). A `>>>` line is for the
+person at the board: a step to do, or a note on what the run left behind.
+
+Then the verdicts:
+
+- `Level 1: PASS`, with `(n level-1 MUST not checked: B...)` when some could not be checked;
+  `Level 1: n FAIL` when n level-1 MUSTs failed.
+- `Level 2: ...` (`NOT CHECKED (level-2 features absent: ...)` for a level-1 board is expected).
+- `MUST / SHOULD / MAY: n pass, n fail, n not checked (of n B ids)`.
+
+Exit codes: `0` level 1 passed (no level-1 MUST failed); `1` a level-1 MUST failed; `2` could not
+run (no board in range, a tournament on the board, pairing failed, a bad option): the message starts
+`COULD NOT RUN:`. A run that stops after `Run stopped after n checks.` leaves the board possibly
+inside the run's tournament: a message tells you to leave it on the board or restart it. A
+level-1 board cannot be sent back to MENU by the runner (BACK is level 2), so after any run on one
+the runner may leave its tournament there: leave it on the board as above before the next run.
+
+Fix the first FAIL by its B id, then run again.
+
+## 5. `ble_bridge.py` (from the watch repo)
+
+If you were given the watch repo: `tools/ble_bridge.py` is a local HTTP server that runs a client's
+GATT operations against a real board with the PC's Bluetooth (it was built for the watch
+simulator). Usage: `python tools/ble_bridge.py [--port 8765] [--keys <keys.json>]`; it reuses this
+repo's `helpers/garmin_client.py`, found as the sibling directory
+`../squash-scoreboard-display-esp32` or through `SCOREBOARD_FW_REPO`. It accepts local requests only.
+You do not need it for the steps in this kit.
+
+## 6. The tablet
+
+You were given an Android APK (a release build: no bridge, no internet permission) and debug on a
+real Android device over USB adb (no emulator: it has no route to a board's Bluetooth). Prefer USB
+adb to wireless adb, which dropped during our tests.
+
+1. Install: `adb -s <serial> install -r <the apk>`.
+2. Pair: open the board's pairing window (the reference boards keep it open; for yours, how you open
+   it is yours to build, B15-B16) and add the board in the app with the 4-digit code the board shows.
+3. A 2-board tournament: your board and one reference board (`v2_bench_l1`, scored with
+   `level1_keys.py`). Both boards must be on MENU with no tournament when the tablet starts.
+4. Protocol trace: in the app, Settings > Protocol trace (off after every app start). It writes
+   the frames' hex, per board, to logcat only (AUTH and PAIRING bytes never). Read it with:
+
+```
+adb -s <serial> logcat -s ScbdTrace board probe ble BluetoothGatt
+```
+
+`ScbdTrace` is the frame trace; the other tags carry the tablet's session decisions (a line
+containing `violation ` means your board broke a rule) and Android's GATT errors.
+
+Run the runner and the tablet one after the other, not at once: the runner needs the board on MENU
+with no tournament. On Windows one link per board is shared between processes, so two PC tools
+cannot hold the same board at once either. After the tablet steps, restart the board before the next
+runner run.
