@@ -1939,6 +1939,49 @@ static void test_level1_final_playing() {
     TEST_ASSERT_EQUAL(11, body.data()[12]);
 }
 
+// Spec B61 / 20.3 (revision 2): what the level-1 board publishes and where it is joined.
+static Body screenFree(const Rig &rig) {
+    WatchState state;
+    rig.mode->describeForWatch(state);
+    Level1::screenFree(state);
+    return Body(state);
+}
+
+static void test_level1_screen_free() {
+    TEST_ASSERT_TRUE(Level1::takesJoin(true, false, false));
+    TEST_ASSERT_FALSE(Level1::takesJoin(false, false, false));   // level 2: MENU only
+    TEST_ASSERT_TRUE(Level1::takesJoin(false, false, true));
+    TEST_ASSERT_FALSE(Level1::takesJoin(false, true, true));     // a held tournament: growth, not a join
+
+    Rig menu;
+    BatterySensor sensor;
+    BatteryMonitor battery(sensor);
+    menu.mode.reset(new ModeSwitchingMode(menu.led, menu.back, menu.eink, menu.remote, menu.onModeChange(), battery));
+    TEST_ASSERT_EQUAL_HEX8(0x01, menu.describe().screen());
+    const Body booting = screenFree(menu);
+    TEST_ASSERT_EQUAL_HEX8(0x00, booting.screen());
+    TEST_ASSERT_EQUAL(Garmin::STATE_HEADER, booting.size);
+
+    SyncRig rig;
+    const uint32_t crc = stageRoster(rig.link, 3);
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.joinFromMenu(begin(TID, 0x01, 3, crc)));
+    if (!Board::IS_LEVEL1) {
+        TEST_ASSERT_EQUAL_HEX8(0x00, screenFree(rig).screen());   // MATCH_START
+        key(rig, 'n');
+        rig.tick();
+    }
+    const Body playing = screenFree(rig);
+    TEST_ASSERT_EQUAL_HEX8(0x13, playing.screen());
+    TEST_ASSERT_EQUAL(21, playing.size);
+    TEST_ASSERT_EQUAL_HEX32(UID_T[0], u32(playing.data()));
+    TEST_ASSERT_EQUAL_HEX32(UID_T[1], u32(playing.data() + 4));
+
+    for (int i = 0; i < 11; i++) key(rig, 'a');
+    rig.commit();
+    rig.tick();
+    TEST_ASSERT_EQUAL_HEX8(Board::IS_LEVEL1 ? 0x13 : 0x00, screenFree(rig).screen());   // the won game
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_route_pending_is_busy_even_for_back);
@@ -1989,5 +2032,6 @@ int main(int, char **) {
     RUN_TEST(test_level1_sports);
     RUN_TEST(test_level1_keys_through_the_squash_mode);
     RUN_TEST(test_level1_final_playing);
+    RUN_TEST(test_level1_screen_free);
     return UNITY_END();
 }

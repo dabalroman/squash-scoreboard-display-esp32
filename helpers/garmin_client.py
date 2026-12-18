@@ -26,7 +26,7 @@ Usage:
   python helpers/garmin_client.py ack <tid> <upTo>     ACK_CHANGES
   python helpers/garmin_client.py push-roster ANNA:ff0000[:uid] KRYSTIAN:0040ff[:uid]   stage the roster only
   python helpers/garmin_client.py join <tid> <sport> <name:RRGGBB[:uid]>...   stage the roster + BEGIN_TOURNAMENT
-                                                       (MENU: join; sport screen, same tid: grow; alias `begin`)
+                                                       (no tournament: join, level 2 on MENU only; same tid: grow; alias `begin`)
   python helpers/garmin_client.py set-side <left|right|0|1> <uid>   SET_SIDE
   python helpers/garmin_client.py monitor             auth, print every state + HEART push until Ctrl+C
   python helpers/garmin_client.py heart 72             auth, send HR 72 (refreshed every 5 s), print the

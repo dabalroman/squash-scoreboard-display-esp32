@@ -161,6 +161,46 @@ class Lines(unittest.TestCase):
         self.assertEqual(lines[1], "Level 2: NOT CHECKED (level-2 features absent: RESULTS)")
 
 
+class ScreenFree(unittest.TestCase):
+    """Revision 2: a level-1 board needs no MENU; the level-2 section runs only when MENU shows."""
+
+    BOOTING = bc.St(bytes([0x00, 0, 0, 0]) + bytes(4))
+    MENU = bc.St(bytes([bc.MENU, 0, 0, 0]) + bytes(4) + bytes([1, 1, 1]))
+
+    def test_precondition_any_screen_without_a_tournament(self):
+        none = types.SimpleNamespace(tournament_id=0)
+        self.assertFalse(bc.precondition(none, self.BOOTING))
+        self.assertTrue(bc.precondition(none, self.MENU))
+        for first in (self.BOOTING, self.MENU):
+            with self.assertRaises(bc.CannotRun):
+                bc.precondition(types.SimpleNamespace(tournament_id=0x1234), first)
+        with self.assertRaises(bc.CannotRun):
+            bc.precondition(None, self.MENU)
+
+    def test_sport_plan(self):
+        self.assertEqual(bc.sport_plan([4, 1, 2], []), [1, 4, 2])
+        self.assertEqual(bc.sport_plan([4, 1, 2], [2, 3]), [2])
+        self.assertEqual(bc.sport_plan([], []), [1, 2, 3, 4])
+        self.assertEqual(bc.sport_plan([], [4, 1]), [1, 4])
+
+    def test_level2_not_checked_without_menu(self):
+        absent = bc.level2_absent(False, False, False)
+        self.assertEqual(absent, ["MENU", "watch remote control", "RESULTS"])
+        results = [bc.make_result(bc.PASS, [i], "x") for i, req in bc.REGISTRY.items() if req.level == 1]
+        lines, code = bc.summarize(results, absent)
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:2], ["Level 1: PASS", "Level 2: NOT CHECKED (level-2 features absent: MENU, "
+                                     "watch remote control, RESULTS)"])
+        self.assertEqual(bc.level2_absent(True, True, True), [])
+
+    def test_screen_rules_reported_at_level_2(self):
+        r = bc.make_result(bc.FAIL, [23], "ACK_CHANGES on MENU: WRONG_SCREEN", "INVALID", level=2)
+        self.assertEqual(r.level, 2)
+        lines, code = bc.summarize([r], [])
+        self.assertEqual((code, lines[1]), (0, "Level 2: 1 FAIL"))
+        self.assertEqual(bc.make_result(bc.PASS, [23], "x").level, 1)
+
+
 class Scrub(unittest.TestCase):
     def test_addresses(self):
         self.assertEqual(bc.scrub("could not connect to AA:BB:CC:DD:EE:0F now"), "could not connect to <address> now")

@@ -493,7 +493,10 @@ void applyWatchCommand() {
     const bool screenTakesIt =
         info.viewDescribes || (info.screen == Garmin::ScreenId::Profile && command.id == Garmin::CommandId::Back);
     Garmin::AckStatus status;
-    if (command.id == Garmin::CommandId::BeginTournament && info.screen == Garmin::ScreenId::Menu) {
+    const Tournament *held = deviceMode->getTournament();
+    if (command.id == Garmin::CommandId::BeginTournament
+        && Level1::takesJoin(info.screen == Garmin::ScreenId::Menu, held != nullptr && held->running(),
+                             Board::IS_LEVEL1)) {
         // A join builds the sport's mode, which MENU's mode cannot do itself (spec 20.3).
         DeviceModeState mode;
         status = TournamentSync::checkJoin(tournamentLink, command, pendingJoin, mode);
@@ -570,6 +573,7 @@ void publishWatchState() {
     } else {
         state.setBusy(info.screen);
     }
+    if (Board::IS_LEVEL1) Level1::screenFree(state);
     state.setSport(info.sport);
     const Tournament *tournament = deviceMode->getTournament();
     useLinkRoster(tournament, info, state.getScreen());

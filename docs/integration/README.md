@@ -1,6 +1,6 @@
 # Integrator kit: a third-party scoreboard on our protocol
 
-Written against Spec revision: 1 (2026-12-16) (`docs/garmin-protocol.md`, line 3).
+Written against Spec revision: 2 (2026-12-18) (`docs/garmin-protocol.md`, line 3).
 
 For whoever builds the board side of a scoreboard (firmware, own toolchain, an ESP32-S3 or similar)
 so that our tablet runs it in a tournament next to our boards. If you are a coding agent, read
@@ -13,17 +13,19 @@ rule. Where this page and the spec differ, the spec wins.
 
 Level 1 is the least a board must do to take part in a tablet's tournament (spec 21.0). It is a
 label only: nothing on the wire names a level. Everything marked `[L1]` in section 21 applies to you;
-`[L2]` (our full board: screen state machine, watch remote control, offline games, stored profiles,
-RESULTS, HEART relay) is optional, and what you do build you build as written.
+`[L2]` (our full board: menu and screen state machine, watch remote control, offline games, stored
+profiles, RESULTS, HEART relay) is optional, and what you do build you build as written. Level 1
+needs no menu and no screen flow: PLAYING with the live score while a game runs, any screen (e.g.
+BOOTING) otherwise, and BEGIN_TOURNAMENT taken on any screen while the board holds no tournament.
 
 | Area | Where |
 |---|---|
 | GATT: every characteristic of section 6 except RESULTS | 6, 21.0 (GATT), B5, B6 |
 | Advertising, pairing, keys, authentication | 4, 8, 9, B1-B3, B7-B19 |
 | Commands: framing, `seq`, acks, check order; only SYNC, BEGIN_TOURNAMENT, ACK_CHANGES, SET_SIDE answered | 10, 21.0 (Commands), B20-B24 |
-| STATE: pushes, reads, only MENU and PLAYING guaranteed, exact bodies | 11, 21.0 (STATE), B27-B29, B61 |
-| TOURNAMENT: status, roster stage, BEGIN, change log, record merge, `games_crc`, ACK | 12, 20.1-20.7, B34, B37, B39, B62 |
-| Sports: at least one, its win rules and legal final scores, the 4 s commit window | 21.3, B53-B56 (padel also B58-B60) |
+| STATE: pushes, reads, PLAYING while a game runs (any screen otherwise), exact bodies | 11, 21.0 (STATE), B27-B29, B61 |
+| TOURNAMENT: status, roster stage, BEGIN on any screen with no tournament, change log, record merge, `games_crc`, ACK | 12, 20.1-20.7, B34, B37, B39, B61, B62 |
+| Sports: at least one (BEGIN for another sport INVALID), its win rules and legal final scores, the 4 s commit window | 21.0 (Sports), 21.3, B53-B56 (padel also B58-B60) |
 
 The full list is every `[L1]` line of section 21 (B1-B24, B27-B29, B34, B37, B39, B53-B56, B58-B62).
 The runner (see [test-setup.md](test-setup.md)) checks them from a PC and prints the B id of every

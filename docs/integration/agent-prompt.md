@@ -52,5 +52,5 @@ runner lines) when:
 - you would need a protocol change to proceed.
 
 If the runner exits 2 ("could not run"), the setup is wrong, not the board: fix Bluetooth, the key
-store, the board's screen (it must be on MENU with no tournament), or the pairing window, then run
+store, the board's tournament (it must hold none, on any screen), or the pairing window, then run
 again. Do not touch the board's protocol code for an exit 2.

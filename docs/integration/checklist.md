@@ -1,6 +1,6 @@
 # Done checklist
 
-Written against Spec revision: 1 (2026-12-16).
+Written against Spec revision: 2 (2026-12-18).
 
 ## 1. The runner
 

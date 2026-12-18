@@ -15,17 +15,20 @@ Usage:
   python helpers/board_conformance.py --board <id hex>      one board of several (ids from a run
                                                             without --board, or garmin_client scan)
   python helpers/board_conformance.py --sport squash padel  only these sports (default: every sport
-                                                            the board's MENU lists)
+                                                            the board's MENU lists; without a MENU
+                                                            each sport is tried until one joins)
   python helpers/board_conformance.py --interactive         also the checks that need a person at
                                                             the board: open the pairing window,
                                                             leave the pairing screen, power-cycle,
                                                             and the games of a level-1 board that
                                                             scores only from its own input
 
-Before a run: the board on MENU with no tournament (leave one on the board, or restart it).
+Before a run: the board with no tournament, on any screen (leave one on the board, or restart it).
+The level-1 checks run first on whatever screen the board shows; the level-2 section runs only when
+the board shows MENU, else it prints "Level 2: NOT CHECKED".
 Without a stored key the runner pairs once, taking one of the board's 8 pairing slots (the slot
 used longest ago is re-issued when all are taken): open the pairing window first. A run lasts
-5-10 minutes, plays one game per sport and leaves the board on MENU with no tournament.
+5-10 minutes, plays one game per sport and leaves the board with no tournament.
 What a PC cannot check (a second simultaneous connection, HCI reasons, overlays, a full change
 log) is printed as NOT CHECKED with the reason.
 """
@@ -48,8 +51,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import garmin_client as gc  # noqa: E402 (exits with a hint when bleak is missing)
 from garmin_client import PROTO  # noqa: E402
 
-SPEC_REVISION = 1
-SPEC_DATE = "2026-12-16"
+SPEC_REVISION = 2
+SPEC_DATE = "2026-12-18"
 SPEC_PATH = Path(__file__).resolve().parent.parent / "docs" / "garmin-protocol.md"
 
 # --- Spec 21 tags (21.0) ---
@@ -155,7 +158,7 @@ REGISTRY = {
     58: Req(1, "MUST", "padel gems by rallies with advantage", AUTO),
     59: Req(1, "MUST", "padel tiebreak and UNDO into the previous gem", AUTO),
     60: Req(1, "MUST", "gem committed as gems + 1 and 0:0; CELEBRATION variant", AUTO),
-    61: Req(1, "MUST", "only 11.2 screens with full bodies; MENU only without a tournament", AUTO),
+    61: Req(1, "MUST", "PLAYING while a game runs, any 11.2 screen otherwise, full bodies; joined on any screen", AUTO),
     62: Req(1, "MUST", "record exists before the push after the winning commit", AUTO),
 }
 
@@ -173,9 +176,10 @@ PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
 Result = namedtuple("Result", "status ids level keyword what why")
 
 
-def make_result(status, ids, what, why=""):
+def make_result(status, ids, what, why="", level=None):
+    """`level` 2 marks a level-2 part of a level-1 id (B23's screen rules, a MENU-only B61 check)."""
     ids = tuple(sorted(set(ids)))
-    level = max(REGISTRY[i].level for i in ids)
+    level = max([REGISTRY[i].level for i in ids] + [level or 1])
     keyword = max((REGISTRY[i].keyword for i in ids), key=KEYWORD_RANK.get)
     return Result(status, ids, level, keyword, what, why)
 
@@ -184,6 +188,34 @@ def format_result(r):
     ids = ",".join(f"B{i}" for i in r.ids)
     line = f"{r.status:<12} {ids:<10} L{r.level}  {r.what}"
     return line + (f"  [{r.why}]" if r.why else "")
+
+
+def level2_absent(menu_seen, remote, results_present):
+    """The level-2 features a run found absent, by behaviour (21.0 Detection)."""
+    return [name for name, present in (("MENU", menu_seen), ("watch remote control", remote),
+                                       ("RESULTS", results_present)) if not present]
+
+
+def sport_plan(menu_sports, wanted):
+    """Sports to run, squash first: those the MENU lists (and were asked for), or without a MENU every
+    asked-for sport, each tried until the board joins one (BEGIN INVALID = not played)."""
+    if menu_sports:
+        plan = [s for s in menu_sports if s in (wanted or menu_sports)]
+        order = menu_sports
+    else:
+        plan = list(wanted or (1, 2, 3, 4))
+        order = plan
+    return sorted(plan, key=lambda s: (s != 1, order.index(s)))
+
+
+def precondition(status, first):
+    """Whether the board shows MENU; raises CannotRun while it holds a tournament (any screen)."""
+    if status is None:
+        raise CannotRun("TOURNAMENT STATUS unreadable")
+    if status.tournament_id:
+        raise CannotRun(f"the board holds a tournament ({status.tournament_id:08x}): leave the tournament on "
+                        "the board or restart the board, then rerun")
+    return first is not None and first.screen == MENU
 
 
 def summarize(results, absent):
@@ -558,6 +590,7 @@ class Runner:
         self.key_taken = False
         self.results_present = None
         self.remote = None  # watch remote control (level 2), from the FOCUS probe
+        self.menu_seen = False  # MENU at the start: the level-2 section runs
         self.sports = []
         self.conn = None
         self.ours = None  # tournament id this run created on the board
@@ -574,15 +607,15 @@ class Runner:
 
     # output
 
-    def add(self, status, ids, what, why=""):
-        r = make_result(status, ids, what, why)
+    def add(self, status, ids, what, why="", level=None):
+        r = make_result(status, ids, what, why, level)
         self.results.append(r)
         print(format_result(r), flush=True)
 
-    def check(self, ok, ids, what, why=""):
+    def check(self, ok, ids, what, why="", level=None):
         """`why` may be a callable, evaluated only on a FAIL (its values may be missing on a PASS)."""
         ok = bool(ok)
-        self.add(PASS if ok else FAIL, ids, what, "" if ok else (why() if callable(why) else why))
+        self.add(PASS if ok else FAIL, ids, what, "" if ok else (why() if callable(why) else why), level)
         return ok
 
     def skip(self, ids, what, why):
@@ -831,11 +864,7 @@ class Runner:
                        + (f", RESULTS {res0[:3].hex(' ')}" if res0 else ""))
             if status0 is None:
                 raise CannotRun(f"TOURNAMENT STATUS unreadable after authentication: {tour0.hex(' ')}")
-            if status0.tournament_id:
-                raise CannotRun(f"the board holds a tournament ({status0.tournament_id:08x}): leave the tournament on "
-                                "the board (hold C) or restart the board, then rerun")
-            if first.screen != MENU:
-                raise CannotRun(f"the board shows {screen_name(first.screen)}: bring it to MENU, then rerun")
+            precondition(status0, first)
             # B12: a later proof on the same connection is ignored, the result stays readable.
             await conn.write(gc.AUTH, bytes([PROTO, 0x01, self.key()["slot"]]) + os.urandom(8) + bytes(8))
             after = await conn.read(gc.AUTH)
@@ -1062,40 +1091,49 @@ class Runner:
         first = await conn.next_push(4.0)
         if first is None:
             raise CannotRun("no state push within 4 s of subscribing")
-        st0 = await conn.status()
-        if st0.tournament_id:
-            raise CannotRun("the board holds a tournament: leave it on the board (hold C) or restart the board, then rerun")
-        if first.screen != MENU:
-            raise CannotRun(f"the board shows {screen_name(first.screen)}: bring it to MENU, then rerun")
-        menu = first
-        self.sports = [s for s in menu.entries if s in gc.SPORTS and s != 0]
-        self.check(menu.full() and self.sports, [61], f"MENU body {len(menu.body)} B, sports "
-                   f"{[gc.SPORTS[s] for s in self.sports]}", f"body {menu.body.hex(' ')}")
+        self.menu_seen = precondition(await conn.status(), first)
+        where = screen_name(first.screen)
+        if self.menu_seen:
+            self.sports = [s for s in first.entries if s in gc.SPORTS and s != 0]
+            self.check(first.full() and self.sports, [61], f"MENU body {len(first.body)} B, sports "
+                       f"{[gc.SPORTS[s] for s in self.sports]}", f"body {first.body.hex(' ')}")
+        else:
+            self.remote = False
+            self.check(first.full(), [61], f"no tournament: {where} with its full body", f"body {first.body.hex(' ')}")
+            self.note(f"the board shows {where}, not MENU: level-2 checks not run")
         roster = await conn.read_roster()
         crc = gc.roster_crc(roster)
-        self.check(crc == menu.roster_version, [61], "rosterVersion = CRC of the ROSTER entries read",
-                   f"rosterVersion {menu.roster_version:08x}, read entries give {crc:08x}")
+        self.check(crc == first.roster_version, [61], "rosterVersion = CRC of the ROSTER entries read",
+                   f"rosterVersion {first.roster_version:08x}, read entries give {crc:08x}")
         await self.state_read(conn)
         pushes = await conn.quiet(3.0)
-        self.check(not pushes, [27], "no periodic pushes (3 s idle on MENU)", f"{len(pushes)} pushes")
+        self.check(not pushes, [27], f"no periodic pushes (3 s idle on {where})", f"{len(pushes)} pushes")
         await self.command_checks(conn)
-        wanted = self.opts.sport or self.sports
-        unlisted = [s for s in wanted if s not in self.sports]
-        if unlisted:
-            self.note(f"not on this board's MENU, not checked: {[gc.SPORTS.get(s, s) for s in unlisted]}")
-        plan = [s for s in self.sports if s in wanted]
+        wanted = self.opts.sport
+        if self.menu_seen:
+            unlisted = [s for s in wanted if s not in self.sports]
+            if unlisted:
+                self.note(f"not on this board's MENU, not checked: {[gc.SPORTS.get(s, s) for s in unlisted]}")
+        # Squash first: its game is the shortest that crosses a game ball.
+        plan = sport_plan(self.sports, wanted)
         if not plan:
             raise CannotRun("none of the requested sports is on the board's MENU")
-        # Squash first: its game is the shortest that crosses a game ball.
-        plan.sort(key=lambda s: (s != 1, self.sports.index(s)))
+        tried = []
         for n, sport in enumerate(plan):
             if self.ours is not None:
                 rest = ", ".join(gc.SPORTS[s] for s in plan[n:])
                 self.note(f"not run: {rest} (a level-1 board leaves a tournament only by a person: --interactive)")
                 break
-            await self.sport_run(conn, sport, first=n == 0)
-            if n == 0 and self.remote:
+            first_run = not any(r for _, r in tried)
+            ran = await self.sport_run(conn, sport, first=first_run)
+            tried.append((sport, ran))
+            if ran and first_run and self.remote:
                 await self.menu_checks(conn)
+        if not any(r for _, r in tried):
+            names = ", ".join(gc.SPORTS[s] for s, _ in tried)
+            self.check(False, [61], "BEGIN_TOURNAMENT with no tournament: APPLIED for a sport the board plays",
+                       f"INVALID for {names}")
+            raise CannotRun("the board joined no tournament")
         await self.final_checks(conn)
 
     async def state_read(self, conn):
@@ -1112,7 +1150,7 @@ class Runner:
                    f"next push stateSeq {nxt.seq if nxt else None}, expected {(last.seq + 1) & 0xFF}")
 
     async def command_checks(self, conn):
-        """B21-B24 on MENU."""
+        """B21-B24 with no tournament; WRONG_SCREEN only on MENU (B23's screen rules are level 2)."""
         await conn.raw(bytes([PROTO, CMD["sync"]]))
         short = await conn.quiet(1.0)
         await conn.raw(bytes([0x01, CMD["sync"], conn.next_seq()]))
@@ -1131,7 +1169,7 @@ class Runner:
         st = await conn.command(CMD["sync"], b"\xAA\xBB\xCC\xDD")
         self.check(st is not None and st.ack == APPLIED, [21, 22], "SYNC with 4 bytes beyond its size: APPLIED",
                    f"{ack_name(st.ack) if st else 'no ack'}")
-        self.sync_screens[MENU] = st is not None and st.ack == APPLIED
+        self.sync_screens[conn.last.screen if conn.last else MENU] = st is not None and st.ack == APPLIED
         s = conn.next_seq()
         first = await conn.command(0x15, seq=s)
         dup = await conn.command(CMD["sync"], seq=s)
@@ -1140,12 +1178,14 @@ class Runner:
         self.check(ok, [21, 24], "a rejected command's seq becomes the last one: the same seq again is a duplicate "
                    "(not applied, ack unchanged, state pushed)", f"first {ack_name(first.ack) if first else None}, "
                    f"repeat {ack_name(dup.ack) if dup else 'no push'}")
+        if not self.menu_seen:
+            return
         st = await conn.command(CMD["set_side"], bytes([9]) + struct.pack("<I", 1))
         self.check(st is not None and st.ack == WRONG_SCREEN, [23], "SET_SIDE with a bad side on MENU: WRONG_SCREEN "
-                   "before INVALID", f"{ack_name(st.ack) if st else 'no ack'}")
+                   "before INVALID", f"{ack_name(st.ack) if st else 'no ack'}", level=2)
         st = await conn.command(CMD["ack_changes"], struct.pack("<IH", 1, 1))
         self.check(st is not None and st.ack == WRONG_SCREEN, [23], "ACK_CHANGES on MENU: WRONG_SCREEN",
-                   f"{ack_name(st.ack) if st else 'no ack'}")
+                   f"{ack_name(st.ack) if st else 'no ack'}", level=2)
 
     # --- tournaments ---
 
@@ -1167,11 +1207,14 @@ class Runner:
         return st
 
     async def sport_run(self, conn, sport, first):
+        """One sport's tournament; False when a board without MENU answers its BEGIN INVALID (not played)."""
         name = gc.SPORTS[sport]
         self.note(f"--- {name} ---")
         tid = random.randint(1, 0xFFFFFFFF)
         roster = self.new_roster(3)
         two = roster[:2]
+        where = screen_name(conn.last.screen) if conn.last else "?"
+        stage_check = None
         if first:
             st = await self.begin(conn, tid, sport, two, crc=gc.roster_crc(two) ^ 1)
             bad_crc = st is not None and st.ack == INVALID
@@ -1179,20 +1222,34 @@ class Runner:
             st = await conn.command(CMD["begin_tournament"], struct.pack("<IBBI", tid, sport, 2, gc.roster_crc(two)))
             if st is not None and st.ack == APPLIED and self.ours is None:
                 self.ours = tid
-            self.check(bad_crc and st is not None and st.ack == INVALID, [39], "BEGIN_TOURNAMENT with a wrong roster_crc: "
-                       "INVALID, the stage cleared (a BEGIN without restaging: INVALID)",
-                       f"wrong crc {bad_crc}, then {ack_name(st.ack) if st else 'no ack'}")
+            stage_check = (bad_crc and st is not None and st.ack == INVALID,
+                           f"wrong crc {bad_crc}, then {ack_name(st.ack) if st else 'no ack'}")
         st = await self.begin(conn, tid, sport, two)
+        if st is not None and st.ack in (WRONG_SCREEN, BUSY) and not self.menu_seen:
+            raise CannotRun(f"BEGIN_TOURNAMENT on {where}: {ack_name(st.ack)}. A board with the level-2 screens joins on "
+                            "MENU only: bring it to MENU, then rerun; a level-1 board must take it on any screen (B61)")
+        if st is not None and st.ack == INVALID and not self.menu_seen:
+            self.note(f"BEGIN_TOURNAMENT {name}: INVALID, taken as a sport this board does not play")
+            return False
+        if stage_check is not None:
+            self.check(stage_check[0], [39], "BEGIN_TOURNAMENT with a wrong roster_crc: INVALID, the stage cleared "
+                       "(a BEGIN without restaging: INVALID)", stage_check[1])
         if st is None or st.ack != APPLIED:
-            self.check(False, [61], f"BEGIN_TOURNAMENT {name} on MENU: APPLIED", f"{ack_name(st.ack) if st else 'no ack'}")
+            self.check(False, [61], f"BEGIN_TOURNAMENT {name} with no tournament ({where}): APPLIED",
+                       f"{ack_name(st.ack) if st else 'no ack'}")
             raise CannotRun(f"the board did not join a {name} tournament")
         self.ours = tid
-        joined = st if st.screen != MENU else await conn.next_push(3.0)
-        self.check(joined is not None and joined.screen in (MATCH_START, PLAYING), [61],
-                   f"BEGIN_TOURNAMENT {name} on MENU: APPLIED, MENU left at once",
-                   f"next push {screen_name(joined.screen) if joined else 'none'}")
-        if joined is None or joined.screen == MENU:
-            raise CannotRun("the board stayed on MENU after joining")
+        if self.menu_seen:
+            joined = st if st.screen != MENU else await conn.next_push(3.0)
+            self.check(joined is not None and joined.screen != MENU, [61],
+                       f"BEGIN_TOURNAMENT {name} on MENU: APPLIED, MENU left at once",
+                       f"next push {screen_name(joined.screen) if joined else 'none'}", level=2)
+            if joined is None or joined.screen == MENU:
+                raise CannotRun("the board stayed on MENU after joining")
+        else:
+            self.check(True, [61], f"BEGIN_TOURNAMENT {name} with no tournament ({where}): APPLIED")
+            # Its screen after a join is its own: PLAYING if it starts a game by itself, else anything.
+            joined = await conn.wait_push(lambda p: p.screen == PLAYING, 2.0) or conn.last
         # Unbound until a STATUS read (section 20, Binding): a tombstone and an ACK are dropped.
         ghost = gc.Record(random.randint(1, 0xFFFFFFFF), 1, 1, 0, 0, 0, 0, gc.FLAG_DELETED)
         await conn.put(ghost)
@@ -1214,12 +1271,12 @@ class Runner:
         self.full_bodies(conn)
         if first:
             st = await conn.command(CMD["focus"], struct.pack("<I", 0))
-            self.remote = st is not None and st.ack == WRONG_SCREEN
+            self.remote = self.menu_seen and st is not None and st.ack == WRONG_SCREEN
             self.check(st is not None and st.ack in (WRONG_SCREEN, UNKNOWN_CMD), [23],
                        f"FOCUS on {screen_name(joined.screen)}: WRONG_SCREEN (level 2) or UNKNOWN_CMD (level 1)",
                        f"{ack_name(st.ack) if st else 'no ack'}")
             self.note("watch remote control present: level-2 screen checks run" if self.remote
-                      else "watch remote control absent (level 1): the board's own screen flow, level-2 checks not checked")
+                      else "level 1: the board's own screen flow, level-2 checks not checked")
             await self.adverts_in_tournament()
             st = await conn.command(CMD["begin_tournament"], struct.pack("<IBBI", tid, sport, 2, gc.roster_crc(two)))
             self.check(st is not None and st.ack == INVALID, [39], "BEGIN_TOURNAMENT APPLIED cleared the stage: a "
@@ -1231,8 +1288,8 @@ class Runner:
                        f"{ack_name(st.ack) if st else 'no ack'}, STATUS id {same.tournament_id:08x} roster {same.roster_count}")
             st = await self.begin(conn, tid, sport, roster)
             grown = await conn.status()
-            ok = (st is not None and st.ack == APPLIED and st.screen == joined.screen and grown.roster_count == 3
-                  and grown.roster_crc == gc.roster_crc(roster))
+            ok = (st is not None and st.ack == APPLIED and (st.screen == joined.screen or not self.menu_seen)
+                  and grown.roster_count == 3 and grown.roster_crc == gc.roster_crc(roster))
             if ok and st.roster_version != gc.roster_crc(roster):
                 nxt = await conn.wait_push(lambda p: p.roster_version == gc.roster_crc(roster), 2.0)
                 ok = nxt is not None
@@ -1248,7 +1305,7 @@ class Runner:
             await self.screens_to_playing(conn, sport, roster, first)
         elif not await self.level1_to_playing(conn, sport):
             await self.leave_level1(conn, tid)
-            return
+            return True
         game = await self.play(conn, sport, first)
         if game is not None:
             await self.record_of_game(conn, sport, game, held)
@@ -1256,6 +1313,7 @@ class Runner:
             await self.screens_after_game(conn, sport, tid, roster, first)
         else:
             await self.leave_level1(conn, tid)
+        return True
 
     async def adverts_in_tournament(self):
         found = await self.scan(4.0, until=lambda b, _: b == self.board)
@@ -1274,7 +1332,9 @@ class Runner:
     async def set_side_checks(self, conn, roster):
         a, b, c = (e[0] for e in roster)
         st = await conn.command(CMD["set_side"], bytes([0]) + struct.pack("<I", c))
-        moved = st is not None and st.ack == APPLIED and st.left == c and st.right == b
+        # A level-1 board's screen may not show the pair (B61); then only the acks are checked.
+        shown = st is not None and st.screen in (MATCH_START, INTRO, PLAYING)
+        moved = st is not None and st.ack == APPLIED and (not shown or (st.left == c and st.right == b))
         bad = []
         for side, uid, why in ((1, c, "the other side's uid"), (0, 0x0BADBEEF, "a uid not in the roster"),
                                (2, a, "side 2")):
@@ -1283,8 +1343,8 @@ class Runner:
                 bad.append(f"{why}: {ack_name(r.ack) if r else 'no ack'}")
         same = await conn.command(CMD["set_side"], bytes([0]) + struct.pack("<I", c))
         back = await conn.command(CMD["set_side"], bytes([0]) + struct.pack("<I", a))
-        ok = (moved and not bad and same is not None and same.ack == APPLIED and same.left == c
-              and back is not None and back.ack == APPLIED and back.left == a)
+        ok = (moved and not bad and same is not None and same.ack == APPLIED and (not shown or same.left == c)
+              and back is not None and back.ack == APPLIED and (not shown or back.left == a))
         self.check(ok, [23], "SET_SIDE (20.7): APPLIED moves the entry to that side; INVALID for the other side's "
                    "uid, an unknown uid, side 2; the current uid APPLIED with no change",
                    f"moved {moved}, {'; '.join(bad)}, repeat {ack_name(same.ack) if same else None}, "
@@ -1576,7 +1636,7 @@ class Runner:
                    f"toggle {ack_name(r2.ack) if r2 else None}")
         r = await self.begin(conn, random.randint(1, 0xFFFFFFFF), sport, self.new_roster(2))
         self.check(r is not None and r.ack == WRONG_SCREEN, [23], "BEGIN_TOURNAMENT on CHOOSE_PLAYERS without a "
-                   "tournament: WRONG_SCREEN", f"{ack_name(r.ack) if r else 'no ack'}")
+                   "tournament: WRONG_SCREEN", f"{ack_name(r.ack) if r else 'no ack'}", level=2)
         st = await conn.command(CMD["back"])
         menu = st if st is not None and st.screen == MENU else await conn.wait_push(lambda p: p.screen == MENU, 3.0)
         self.check(menu is not None, [43], "BACK on CHOOSE_PLAYERS without a tournament -> MENU",
@@ -1586,7 +1646,7 @@ class Runner:
 
     async def level1_to_playing(self, conn, sport):
         """A level-1 board's own flow: PLAYING by START_MATCH if it takes it, else by the person."""
-        if conn.last.screen == PLAYING:
+        if conn.last.screen == PLAYING or await conn.wait_push(lambda p: p.screen == PLAYING, 1.0):
             return True
         st = await conn.command(CMD["start_match"])
         if st is not None and st.ack == APPLIED:
@@ -1606,18 +1666,19 @@ class Runner:
             self.check(False, [34], "pull and ACK_CHANGES before leaving", "refused")
         self.expect_menu = True
         st = await conn.command(CMD["back"])
-        if st is not None and st.ack == APPLIED and (st.screen == MENU or await conn.wait_push(
-                lambda p: p.screen == MENU, 3.0)) and (await conn.status()).tournament_id != tid:
-            self.ours = None
-            self.expect_menu = False
-            return
+        if st is not None and st.ack == APPLIED:
+            await conn.wait_push(lambda p: p.screen == MENU, 3.0)
+            if (await conn.status()).tournament_id != tid:
+                self.ours = None
+                self.expect_menu = False
+                return
         self.expect_menu = False
         if self.opts.interactive:
             await self.wait_left(conn, tid)
 
     async def wait_left(self, conn, tid):
         self.expect_menu = True
-        print("\n>>> Leave the tournament on the board (the runner keeps its link): it waits for MENU with no "
+        print("\n>>> Leave the tournament on the board (the runner keeps its link): it waits until STATUS shows no "
               "tournament (10 min)", flush=True)
         deadline = time.monotonic() + 600
         while time.monotonic() < deadline:
@@ -1625,7 +1686,7 @@ class Runner:
                 raise CannotRun("the link dropped while waiting for the board to leave the tournament")
             await conn.wait_push(lambda p: p.screen == MENU, 2.0)
             status = await conn.status()
-            if status is not None and status.tournament_id != tid and conn.last.screen == MENU:
+            if status is not None and status.tournament_id != tid:
                 self.ours = None
                 self.expect_menu = False
                 return
@@ -1890,9 +1951,9 @@ class Runner:
         self.check(not self.short_bodies, [61], "every pushed body: a screen id of 11.2 with its full 11.3 layout",
                    "; ".join(b.hex(" ") for b in self.short_bodies[:2]))
         if self.menu_in_tournament:
-            self.check(False, [61], "MENU only without a tournament", self.menu_in_tournament[0])
-        elif self.ours is None and self.sports:
-            self.check(True, [61], "MENU only without a tournament")
+            self.check(False, [61], "MENU only without a tournament", self.menu_in_tournament[0], level=2)
+        elif self.ours is None and self.menu_seen:
+            self.check(True, [61], "MENU only without a tournament", level=2)
         if self.acks_screen:
             bad = [name for name, oks in self.acks_screen.items() if not all(oks)]
             self.check(not bad, [25], f"in-mode screen changes shown in the acking push: {', '.join(sorted(self.acks_screen))}",
@@ -1903,12 +1964,13 @@ class Runner:
                        f"refused on {bad}")
 
     def watch_menu(self, st):
-        """B61: a MENU push while the board holds this run's tournament and nobody asked it to leave."""
+        """A MENU push while the board holds this run's tournament and nobody asked it to leave (level 2: MENU
+        means left, 20.6)."""
         if st.screen == MENU and self.ours is not None and not self.expect_menu:
             self.menu_in_tournament.append(f"MENU pushed in tournament {self.ours:08x}: {st.show()}")
 
     async def cleanup(self):
-        """Leaves the board on MENU with no tournament of this run; never raises."""
+        """Leaves the board with no tournament of this run; never raises."""
         try:
             await self.leave_ours()
         except Exception as err:  # the run's own error, if any, is the one to report
@@ -2084,8 +2146,7 @@ async def main():
             print("Level 1: FAIL (a level-1 MUST failed before the stop)")
         return failed or 2
     runner.fill_unchecked()
-    absent = [name for name, present in (("watch remote control", runner.remote), ("RESULTS", runner.results_present))
-              if not present]
+    absent = level2_absent(runner.menu_seen, runner.remote, runner.results_present)
     lines, code = summarize(runner.results, absent)
     print()
     for line in lines:

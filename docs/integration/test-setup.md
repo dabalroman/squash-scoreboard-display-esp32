@@ -20,7 +20,7 @@ Two bare ESP32-S3-DevKitC-1 (N16R8) boards, built from source; no binary is in g
 
 | Env | What | Scored by |
 |---|---|---|
-| `v2_bench_l1` | the level-1 reference board (spec 21.0): MENU lists squash only, a join goes straight to PLAYING, no RESULTS | keys over its USB serial port |
+| `v2_bench_l1` | the level-1 reference board (spec 21.0): no menu or screen flow (BOOTING until a join, then PLAYING), squash only, no RESULTS | keys over its USB serial port |
 | `v2_bench` | our full firmware (level 2) on the same hardware, pairing window always open | watch-style commands, e.g. `garmin_client.py send` |
 
 ```
@@ -71,7 +71,7 @@ python -B helpers/board_conformance.py --interactive         also the checks tha
 python -B helpers/board_conformance.py --debug               every GATT access and push, tracebacks
 ```
 
-Before a run: the board is on MENU with no tournament. If it holds one, leave it on the board (our
+Before a run: the board holds no tournament (any screen). If it holds one, leave it on the board (our
 level-1 reference board: `python -B helpers/level1_keys.py <port> q`) or restart the board. With no stored key
 the runner pairs once: open the pairing window first. A run takes 5-10 minutes and plays one game
 per sport. A level-1 board that scores only from its own input needs `--interactive`: the runner
@@ -97,14 +97,15 @@ Then the verdicts:
 
 - `Level 1: PASS`, with `(n level-1 MUST not checked: B...)` when some could not be checked;
   `Level 1: n FAIL` when n level-1 MUSTs failed.
-- `Level 2: ...` (`NOT CHECKED (level-2 features absent: ...)` for a level-1 board is expected).
+- `Level 2: ...` (`NOT CHECKED (level-2 features absent: ...)` for a level-1 board is expected; the
+  level-2 checks run only on a board that shows MENU at the start).
 - `MUST / SHOULD / MAY: n pass, n fail, n not checked (of n B ids)`.
 
 Exit codes: `0` level 1 passed (no level-1 MUST failed); `1` a level-1 MUST failed; `2` could not
 run (no board in range, a tournament on the board, pairing failed, a bad option): the message starts
 `COULD NOT RUN:`. A run that stops after `Run stopped after n checks.` leaves the board possibly
 inside the run's tournament: a message tells you to leave it on the board or restart it. A
-level-1 board cannot be sent back to MENU by the runner (BACK is level 2), so after any run on one
+level-1 board cannot be made to leave by the runner (BACK is level 2), so after any run on one
 the runner may leave its tournament there: leave it on the board as above before the next run.
 
 Fix the first FAIL by its B id, then run again.
@@ -128,7 +129,8 @@ adb to wireless adb, which dropped during our tests.
 2. Pair: open the board's pairing window (the reference boards keep it open; for yours, how you open
    it is yours to build, B15-B16) and add the board in the app with the 4-digit code the board shows.
 3. A 2-board tournament: your board and one reference board (`v2_bench_l1`, scored with
-   `level1_keys.py`). Both boards must be on MENU with no tournament when the tablet starts.
+   `level1_keys.py`). Both boards must hold no tournament when the tablet starts; the tablet joins
+   each on whatever screen it shows.
 4. Protocol trace: in the app, Settings > Protocol trace (off after every app start). It writes
    the frames' hex, per board, to logcat only (AUTH and PAIRING bytes never). Read it with:
 
@@ -139,7 +141,7 @@ adb -s <serial> logcat -s ScbdTrace board probe ble BluetoothGatt
 `ScbdTrace` is the frame trace; the other tags carry the tablet's session decisions (a line
 containing `violation ` means your board broke a rule) and Android's GATT errors.
 
-Run the runner and the tablet one after the other, not at once: the runner needs the board on MENU
-with no tournament. On Windows one link per board is shared between processes, so two PC tools
+Run the runner and the tablet one after the other, not at once: the runner needs the board with
+no tournament. On Windows one link per board is shared between processes, so two PC tools
 cannot hold the same board at once either. After the tablet steps, restart the board before the next
 runner run.

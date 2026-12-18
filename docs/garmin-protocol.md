@@ -1,6 +1,6 @@
 # Garmin App Remote - BLE protocol (v2)
 
-Spec revision: 1 (2026-12-16)
+Spec revision: 2 (2026-12-18)
 
 Contract between the scoreboard firmware (task #80) and the Connect IQ watch app (task #81).
 Spec for task #79. Background and measurements: the POC (task #66).
@@ -233,10 +233,11 @@ in v2, not extended (above).
 
 **Board levels** ([21.0](#210-levels)). A level-1 board that answers UNKNOWN_CMD to a level-2
 command or lacks the RESULTS characteristic behaves as defined; it removes nothing (no `PROTO`
-bump). Level 1 only grows with a `PROTO` bump: a new `[L1]` requirement, or an `[L2]` one moved
-to level 1, is incompatible; level 2 grows like any feature. Every new requirement or feature
-declares its level in section 21. The revision line under the title is +1 on every change to
-sections 3-21; an implementer pins to it.
+bump). Level 1 only grows with a `PROTO` bump: a new `[L1]` requirement, or an `[L2]` one moved to
+level 1, is incompatible; level 2 grows like any feature. A revision may remove a level-1
+requirement (move it to level 2) without a bump: every board that met the old text still conforms.
+Every new requirement or feature declares its level in section 21. The revision line under the title
+is +1 on every change to sections 3-21; an implementer pins to it.
 
 **Frozen across all versions:** company id, magic and the version byte's offset in the
 advertising data; the VERSION characteristic's UUID and its byte 0.
@@ -1896,10 +1897,10 @@ what it reads and writes, so board-to-board sync can use the same frames later.
   `[PROTO]`. Optional for a watch.
 - **On the board** a tournament starts at START on CHOOSE_PLAYERS (a fresh random non-zero
   `tournament_id`; roster = the selected stored profiles, uids kept, at most
-  `TOURNAMENT_ROSTER_MAX`) or by BEGIN_TOURNAMENT on MENU (join, 20.3). It ends when the board
-  leaves to MENU (20.6) or reboots. RAM only: never NVS; the stored roster is untouched and active
-  again afterwards. A dropped link changes nothing. One tournament per board: a board in one never
-  joins another, and two tournaments are never merged.
+  `TOURNAMENT_ROSTER_MAX`) or by BEGIN_TOURNAMENT with no tournament held (join, 20.3; level 2: on
+  MENU). It ends when the board leaves it (20.6) or reboots. RAM only: never NVS; the stored roster
+  is untouched and active again afterwards. A dropped link changes nothing. One tournament per
+  board: a board in one never joins another, and two tournaments are never merged.
 - **Peers.** Any authenticated client may read and write; a tablet pairs like a watch (9.2).
 - **CRC** = CRC-32/ISO-HDLC (zlib `crc32`, as `rosterVersion`, section 12), a little-endian
   `uint32` on the wire. `roster_crc` is over the count (1 B) and every entry's 16 B wire form
@@ -2041,7 +2042,7 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
   another one's writes. At 65535 the log is full:
   the board answers START_MATCH and ADD_OFFLINE_GAME INVALID and drops RECORD writes.
 - **Change log:** starts empty with a fresh random `log_epoch` (STATUS) at START on
-  CHOOSE_PLAYERS and at BEGIN_TOURNAMENT on MENU, so a board that rebooted or left and re-joined
+  CHOOSE_PLAYERS and at a join by BEGIN_TOURNAMENT, so a board that rebooted or left and re-joined
   never looks like its old log.
 - **Order** is a Lamport stamp: a new record's `order` is above everything its creator holds
   (capped at 65535), so a game played after another one was seen sorts after it. Two peers
@@ -2073,15 +2074,18 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
 - **A peer joins** (16.15 `sync_join`): STATUS shows a non-zero id and the peer holds no
   tournament, so it adopts it - id, sport, the roster through ROSTER (section 12, checked against
   `roster_crc`) - and pulls CHANGES from 1 (20.4). No question to the user.
-- **A peer extends its tournament to a board on MENU** (16.15 `sync_begin`; also a second board
-  joining): STATUS shows 0. Stage the roster (ROSTER_ENTRY 0 to count - 1), BEGIN_TOURNAMENT with
-  the id, sport and `roster_crc`: the board takes the tournament with no records, every entry
-  selected, on MATCH_START. Read STATUS (binds), push every record the peer holds, tombstones
-  included (20.5). Two peers racing: the second BEGIN finds MATCH_START and acts as roster
-  growth (same id) or answers INVALID (another id); either way it re-reads STATUS.
-- **STATUS 0 off MENU** (CHOOSE_PLAYERS before START, CONFIG, PROFILE): BEGIN answers
-  WRONG_SCREEN. A peer may send BACK on CHOOSE_PLAYERS (no tournament, no guard) to reach MENU, or
-  wait.
+- **A peer extends its tournament to a board** (16.15 `sync_begin`; also a second board joining):
+  STATUS shows 0 (level 2: on MENU; level 1: on any screen, B61). Stage the roster (ROSTER_ENTRY 0
+  to count - 1), BEGIN_TOURNAMENT with the id, sport and `roster_crc`: the board takes the
+  tournament with no records, every entry selected, on MATCH_START. Read STATUS (binds), push every
+  record the peer holds, tombstones included (20.5). Two peers racing: the second BEGIN finds
+  MATCH_START and acts as roster growth (same id) or answers INVALID (another id); either way it
+  re-reads STATUS.
+- **STATUS 0 off MENU** (level 2: CHOOSE_PLAYERS before START, BOOTING, CONFIG, PROFILE): BEGIN
+  answers WRONG_SCREEN. A peer may send BACK on CHOOSE_PLAYERS (no tournament, no guard) to reach
+  MENU, or wait. A board without the level-2 screens takes BEGIN on any screen while it holds no
+  tournament (B61), so a peer that does not know the board's level sends BEGIN whenever STATUS
+  shows 0 and lets the answer decide.
 - **Another id:** the board runs another tournament; leave it alone. A person ends it (long C,
   20.6) before the board can join.
 - **Roster growth** (a late player, a name fix): BEGIN_TOURNAMENT on a sport screen with the same
@@ -2107,12 +2111,12 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
   peers changing different entries of the same board at once keep only the last BEGIN's version
   of the other's entry, and another peer's edit that returns to a roster this peer gave before
   is grown back to this peer's roster.
-- **Re-join after a reboot:** the board boots on MENU with no tournament; the peer's key is
-  persisted (9.2), so it reconnects unasked, sees STATUS 0, and extends its tournament to the
+- **Re-join after a reboot:** the board boots with no tournament (level 2: on MENU); the peer's key
+  is persisted (9.2), so it reconnects unasked, sees STATUS 0, and extends its tournament to the
   board again as above, with a new `log_epoch` (20.4). A peer re-extends only a board whose link
-  dropped while it was in the tournament; a board the peer saw go to MENU over a live link was
-  left by a person (20.6) and stays out until the user adds it again. A game that finished on the
-  board and was not pulled before the reboot is lost: pull right after every finished game.
+  dropped while it was in the tournament; a board the peer saw leave the tournament over a live link
+  (20.6) was left by a person and stays out until the user adds it again. A game that finished on
+  the board and was not pulled before the reboot is lost: pull right after every finished game.
 
 ### 20.4 Pulling changes
 
@@ -2162,7 +2166,9 @@ The read cursor is per connection: STATUS at connect, then whatever the last CUR
 ### 20.6 Leaving and End
 
 - **Leaving** drops the board's tournament: records, roster, change log, `acked_to`, the guard and
-  the roster stage. The board lands on MENU with its stored roster active; keys stay.
+  the roster stage. A level-2 board lands on MENU with its stored roster active; keys stay.
+  Over a live link a peer sees a board leave its tournament when STATUS no longer shows it
+  (level 1 and 2); on level 2 a MENU push is the same signal, earlier.
 - **Unsynced guard:** armed by the first ACK_CHANGES, it holds while `changes_to > acked_to`. Then
   BACK on CHOOSE_PLAYERS answers INVALID, and the fob's long C first shows a warning (games not
   synced, hold C again) and leaves on a second long C while it shows; while the warning shows
@@ -2223,12 +2229,15 @@ Level 1, in full:
 - **Link:** advertising, pairing, persistence, authentication, fresh connections, timing (B1-B19).
 - **Commands:** framing, queue, `seq`, acks and status order (B20-B24); SYNC, BEGIN_TOURNAMENT,
   ACK_CHANGES and SET_SIDE (20.7) as 10.2 and 20 say. Every other command MAY answer UNKNOWN_CMD.
-- **STATE:** pushes and reads (B27-B29) of the screens B61 allows, each with its full 11.3 body.
+- **STATE:** pushes and reads (B27-B29), PLAYING while a game runs and any 11.2 screen otherwise
+  (B61), each with its full 11.3 body. No menu and no screen flow.
 - **TOURNAMENT**, complete (20.1-20.7): STATUS and binding, the roster stage and BEGIN_TOURNAMENT
-  (join on MENU, growth with the same `tournament_id`), CHANGES / RECORDS walks, RECORD writes merged
-  by the 20.2 rule, `games_crc`, ACK_CHANGES (B34, B37, B39), records per B62.
-- **Sports:** at least one; MENU lists only the sports the board plays. For each: 21.3's win rules,
-  legal final scores and commit window (B53-B56; padel B58-B60).
+  (join on any screen while it holds no tournament, growth with the same `tournament_id`), CHANGES /
+  RECORDS walks, RECORD writes merged by the 20.2 rule, `games_crc`, ACK_CHANGES (B34, B37, B39),
+  records per B62.
+- **Sports:** at least one; BEGIN_TOURNAMENT for a sport the board does not play answers INVALID
+  (the MENU sports list is level 2). For each sport it plays: 21.3's win rules, legal final scores
+  and commit window (B53-B56; padel B58-B60).
 
 On a level-1 board an `[L1]` requirement that names a level-2 part (RESULTS cursor and heart value
 in B8, HEART in B9, overlays and PROFILE in B23, ADD_OFFLINE_GAME in B54, CELEBRATION and B38 in B56,
@@ -2236,16 +2245,17 @@ CELEBRATION in B60) applies only where the board has that part; SCORE and UNDO i
 board's own point and undo input, however it takes them; GAME_BALL_LEFT / GAME_BALL_RIGHT (B57)
 MAY stay 0.
 
-- **B61** [L1] MUST publish only screen ids of 11.2, each with its full 11.3 body (MENU `10 + n` B
-  with its sports list, MATCH_START 21 B, PLAYING 21 B, padel PLAYING 23 B, CELEBRATION / GAME_OVER
-  23 B; a client drops a short body, ack included) and `rosterVersion` in the header (11.2); MENU
-  only while it holds no tournament, and only there can it be joined (BEGIN_TOURNAMENT on MENU,
-  20.3). A BEGIN_TOURNAMENT on MENU answered APPLIED leaves MENU at once (B25: at the latest one
-  push later) for MATCH_START or PLAYING. In a tournament its own states map to MATCH_START (pair
-  set, no game running), PLAYING (a game running) and MAY map to CELEBRATION / GAME_OVER (a won
-  game shown); BOOTING and CONFIG MAY be published. How it moves between them is its own (21.2 is
-  level 2); MENU after a tournament means the board left it (20.6) ([11](#11-state),
-  [20.3](#203-starting-and-joining)).
+- **B61** [L1] MUST publish PLAYING (21 B, padel 23 B) with its full 11.3 body while a game of its
+  tournament runs, and only with a pair set (both uids in the roster); otherwise it MAY publish any
+  screen id of 11.2 with its full 11.3 body (MENU `10 + n` B with its sports list, MATCH_START 21 B,
+  CELEBRATION / GAME_OVER 23 B; a client drops a short body, ack included), and `rosterVersion` in
+  the header (11.2). No menu, MATCH_START or other screen is required: BOOTING ("nothing to drive")
+  is enough. It MUST accept BEGIN_TOURNAMENT on any screen while it holds no tournament (join) and
+  with its own `tournament_id` (growth), answering by the arguments alone (20.3, B23); a board with
+  the level-2 screens (21.2) joins on MENU only (B41). Clients decide nothing from a non-PLAYING
+  screen of a level-1 board; it has left a tournament when STATUS no longer shows it (20.6). How it
+  moves between its screens is its own (21.2 is level 2). A board that met revision 1 (MENU, then
+  MATCH_START / PLAYING) still conforms ([11](#11-state), [20.3](#203-starting-and-joining)).
 - **B62** [L1] MUST create a board game's record at the commit that wins it (B56), before it
   publishes any state after that commit: a peer that pulls on the first push showing the won score
   or a later screen finds it (replaces B38 at level 1) ([20.4](#204-pulling-changes)).
@@ -2256,9 +2266,11 @@ it. Only a conformance runner names a level; its probe for watch remote control 
 screen other than MENU / CHOOSE_PLAYERS: level 2 answers WRONG_SCREEN, level 1 UNKNOWN_CMD (B21
 comes before B23), and neither changes anything.
 
-Freeze: level 1 only grows with a `PROTO` bump; level 2 grows like any feature (section 5). Every
-new requirement or feature declares its level here; ids are appended, never renumbered. An
-implementer pins to the spec revision under the title.
+Freeze: level 1 only grows with a `PROTO` bump; a revision may remove a level-1 requirement
+(revision 2 dropped MENU and the screen flow) without one, as every board that met the old text
+still conforms. Level 2 grows like any feature (section 5). Every new requirement or feature
+declares its level here; ids are appended, never renumbered. An implementer pins to the spec
+revision under the title.
 
 ### 21.1 Link, pairing and timing
 
@@ -2332,18 +2344,24 @@ Commands
 - **B20** [L1] MUST apply queued commands (all but SYNC, B22) of all connections in arrival order through one queue, one per
   main-loop tick (ours 50 ms, depth 8; a command arriving at a full queue is answered BUSY at once);
   clients allow 3 s for an ack ([10.3](#103-sequence-numbers-and-acknowledgement)).
-- **B21** [L1] MUST drop a COMMAND write shorter than 3 B or with a foreign `PROTO` without an ack; else a
-  `seq` equal to the connection's last one is a duplicate (nothing applied, ack unchanged, full
-  state pushed); else that `seq` becomes the last one whatever the outcome (a retry after BUSY
-  needs a new `seq`), an id not in 10.2 (0x00, 0x0C, 0x12, 0x15 and up) is UNKNOWN_CMD, a write
-  shorter than the id's size is MALFORMED, and bytes beyond it are ignored
-  ([10.3](#103-sequence-numbers-and-acknowledgement)).
+- **B21** [L1] MUST check a COMMAND write in this order, the first match deciding
+  ([10.3](#103-sequence-numbers-and-acknowledgement)):
+  1. shorter than 3 B or a foreign `PROTO`: dropped, no ack;
+  2. a `seq` equal to the connection's last one: a duplicate (nothing applied, ack unchanged, full
+     state pushed);
+  3. otherwise that `seq` becomes the connection's last one whatever the outcome (a retry after
+     BUSY needs a new `seq`);
+  4. an id not in 10.2 (0x00, 0x0C, 0x12, 0x15 and up): UNKNOWN_CMD;
+  5. shorter than the id's size: MALFORMED; bytes beyond it are ignored.
 - **B22** [L1] MUST answer SYNC at once (APPLIED plus a full state push) on every screen, under an
   overlay too ([10.2](#102-command-table)).
 - **B23** [L1] MUST check in this order: BUSY (an overlay owns the displays, or the screen is being
   replaced), then WRONG_SCREEN (not valid on this screen, 21.2), then INVALID (argument or
   precondition); on BOOTING and CONFIG every command but SYNC is WRONG_SCREEN, on PROFILE every
-  command but BACK ([10.3](#103-sequence-numbers-and-acknowledgement)).
+  command but BACK ([10.3](#103-sequence-numbers-and-acknowledgement)). The screen rules
+  (WRONG_SCREEN, and BOOTING / CONFIG / PROFILE as busy) are level 2: a board without the level-2
+  screens (21.2) answers BEGIN_TOURNAMENT APPLIED or INVALID whatever screen it publishes (B61),
+  never WRONG_SCREEN.
 - **B24** [L1] MUST keep one ack per connection, (0, APPLIED) at connect, carried by every state pushed
   or read until the next command replaces it; a rejected command is pushed too
   ([11.2](#112-body)).

@@ -68,7 +68,7 @@ pio device monitor                      # USB CDC serial, 115200 (both boards)
 ```
 
 The `v1_bootstrap` and `v2_bench` (bare-devkit test board, `--upload-port` only) envs are described in `.claude/rules/persistence-network.md`, `v1_ota_rmtdiag` in `platform.md`.
-`v2_bench_l1` = `v2_bench` + `LEVEL1_BOARD=1` -> `Board::IS_LEVEL1`: the level-1 reference board of spec 21.0; level-1 paths branch only on that constexpr. Score it with keys over USB serial: `python helpers/level1_keys.py <port> <keys>` (a/l point left/right, u undo, n next game, q leave).
+`v2_bench_l1` = `v2_bench` + `LEVEL1_BOARD=1` -> `Board::IS_LEVEL1`: the level-1 reference board of spec 21.0; level-1 paths branch only on that constexpr. Screen-free (spec B61, rev 2): publishes BOOTING until a join (BEGIN taken on any screen with no tournament), then PLAYING, never MENU / MATCH_START (`Level1::screenFree` / `takesJoin`). Score it with keys over USB serial: `python helpers/level1_keys.py <port> <keys>` (a/l point left/right, u undo, n next game, q leave).
 
 - The S3's USB-Serial/JTAG maps DTR/RTS to BOOT/EN: opening or closing a terminal can park
   the chip in `waiting for download`. Reset with `esptool.py --chip esp32s3 -p COMx --after
@@ -92,7 +92,7 @@ or anything else they cover:
 pio test -e native_v1 -e native_v2 -e native_v2_l1   # all suites, both boards (-f test_<name> for one); native_v2_l1 = level-1 flags, runs only test/test_level1*
 python helpers/check_protocol.py           # BLE protocol: YAML -> markdown + firmware/client drift (garmin.md); a protocol task is done only when check + both drift checks are green, re-run after review fixes
 python helpers/test_board_conformance.py   # conformance runner registry vs spec 21 tags (a spec 21 change updates REGISTRY / SPEC_REVISION in the same commit)
-python helpers/board_conformance.py --board <id> [--sport ...] [--interactive]   # black-box spec 21 run on a live board (MENU, no tournament); exit 0 = level 1 passed
+python helpers/board_conformance.py --board <id> [--sport ...] [--interactive]   # black-box spec 21 run on a live board (no tournament, any screen; level-2 checks only when it shows MENU); exit 0 = level 1 passed
 python helpers/preview_glyphs.py check     # glyph table + 7-segment collapse vs V1
 python helpers/led_positions.py v1 --check; python helpers/led_positions.py v2 --check
 ```

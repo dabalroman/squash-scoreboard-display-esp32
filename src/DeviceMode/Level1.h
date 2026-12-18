@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "Garmin/GarminProtocol.h"
+#include "Garmin/WatchState.h"
 
 /**
  * The level-1 reference board (spec 21.0, env v2_bench_l1): what it accepts and what its USB
@@ -60,6 +61,17 @@ namespace Level1 {
             default:
                 return Step::Refused;
         }
+    }
+
+    // Spec B61 (revision 2): screen-free. PLAYING (always with a pair) is published as described;
+    // every other state, the internal menu included, as BOOTING.
+    inline void screenFree(WatchState &state) {
+        if (state.getScreen() != Garmin::ScreenId::Playing) state.setBusy(Garmin::ScreenId::Booting);
+    }
+
+    // Spec 20.3: level 2 is joined on MENU only, level 1 on any screen while it holds no tournament.
+    constexpr bool takesJoin(const bool onMenu, const bool holdsTournament, const bool level1) {
+        return onMenu || (level1 && !holdsTournament);
     }
 
     // Round robin over roster index pairs: (0,1) (0,2) .. (0,n-1) (1,2) .. (n-2,n-1), then (0,1).
