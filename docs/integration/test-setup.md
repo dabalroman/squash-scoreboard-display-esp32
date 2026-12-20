@@ -131,9 +131,10 @@ adb to wireless adb, which dropped during our tests.
    the frames' hex, per board, to logcat only (AUTH and PAIRING bytes never). Read it with:
 
 ```
-adb -s <serial> logcat -s ScbdTrace board probe ble BluetoothGatt
+adb -s <serial> logcat --pid=$(adb -s <serial> shell pidof com.squashscoreboard.tablet) -s ScbdTrace board probe ble BluetoothGatt
 ```
 
+`--pid` keeps other apps' `BluetoothGatt` lines out (restart the command after the app restarts).
 `ScbdTrace` is the frame trace; the other tags carry the tablet's session decisions (a line
 containing `violation ` means your board broke a rule) and Android's GATT errors.
 
