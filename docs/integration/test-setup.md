@@ -139,7 +139,9 @@ adb -s <serial> logcat --pid=$(adb -s <serial> shell pidof com.squashscoreboard.
 containing `violation ` means your board broke a rule) and Android's GATT errors.
 
 A coding agent may drive the app itself over adb instead of asking a person: `adb shell input tap
-<x> <y>` / `input text`, `adb shell uiautomator dump` (then `adb pull` the XML) to find the buttons,
+<x> <y>` / `input text`, `adb shell uiautomator dump` (then `adb pull` the XML) to find the buttons
+(a button with words by its `text`; an icon-only one has no text and no `content-desc`, only a
+`resource-id` such as `players`, `previous_turn`, `next_turn` or `share_results`),
 `adb exec-out screencap -p > screen.png` to look, `adb shell svc bluetooth disable` / `enable` for
 the Bluetooth-toggle step, and the logcat line above. It never touches what is not its own: other
 tournaments and saved players in the app stay as they are (delete only the test tournament it
