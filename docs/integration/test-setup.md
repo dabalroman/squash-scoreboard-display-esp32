@@ -115,18 +115,9 @@ the runner may leave its tournament there: leave it on the board as above before
 
 Fix the first FAIL by its B id, then run again.
 
-## 5. `ble_bridge.py` (from the watch repo)
+## 5. The tablet
 
-If you were given the watch repo: `tools/ble_bridge.py` is a local HTTP server that runs a client's
-GATT operations against a real board with the PC's Bluetooth (it was built for the watch
-simulator). Usage: `python tools/ble_bridge.py [--port 8765] [--keys <keys.json>]`; it reuses this
-repo's `helpers/garmin_client.py`, found as the sibling directory
-`../squash-scoreboard-display-esp32` or through `SCOREBOARD_FW_REPO`. It accepts local requests only.
-You do not need it for the steps in this kit.
-
-## 6. The tablet
-
-You were given an Android APK (a release build: no bridge, no internet permission) and debug on a
+You were given an Android APK (a release build with no internet permission) and debug on a
 real Android device over USB adb (no emulator: it has no route to a board's Bluetooth). Prefer USB
 adb to wireless adb, which dropped during our tests.
 
@@ -158,3 +149,17 @@ Run the runner and the tablet one after the other, not at once: the runner needs
 no tournament. On Windows one link per board is shared between processes, so two PC tools
 cannot hold the same board at once either. After the tablet steps, restart the board before the next
 runner run.
+
+### Reporting a problem with the tablet
+
+If the app does something wrong with your board (or stops), send these directly to the person who
+gave you this kit, never to a public issue:
+
+- The app version: Settings, About column (each new APK comes with a short changelog).
+- The app's log: Settings > Export log, a zip of the app's own log, which carries the version and
+  the session decisions.
+- After a crash: `adb -s <serial> logcat -d -b crash > crash.txt`. The stack trace is obfuscated;
+  we decode it on our side.
+- If it concerns frames: the Protocol trace lines from the logcat command above, around the moment
+  it went wrong, and which board (yours or the reference board) it was.
+- What you did, what you expected, what happened, and your board's firmware state if it matters.

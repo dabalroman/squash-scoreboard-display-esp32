@@ -12,7 +12,7 @@ Written against Spec revision: 3 (2026-12-18).
 
 ## 2. The tablet
 
-Your board plus one of our reference boards, as in [test-setup.md](test-setup.md), section 6.
+Your board plus one of our reference boards, as in [test-setup.md](test-setup.md), section 5.
 Protocol trace on, the logcat filter running.
 
 - [ ] Pairing: the tablet pairs with your board and connects.
