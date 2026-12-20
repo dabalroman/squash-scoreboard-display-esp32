@@ -433,11 +433,12 @@ public:
             Guard g;
             Conn *c = find(handle);
             if (c != nullptr && c->proofUsed && c->authReply.len == 0) {
-                // The slot may have been forgotten or re-issued while the MAC was computed.
+                // The slot may have been forgotten or re-issued while the MAC was computed:
+                // forgotten = UNKNOWN_SLOT, re-issued = BAD_PROOF (B13), as without the race.
                 const uint8_t *stored = keyForLocked(proof.slotId);
                 if (ok && (stored == nullptr || !GarminAuth::constantTimeEquals(stored, key, sizeof(key)))) {
                     ok = false;
-                    haveKey = false; // the key it proved is gone: re-pair, not "untrusted"
+                    haveKey = stored != nullptr;
                 }
 
                 if (ok) {
@@ -446,8 +447,7 @@ public:
                     if (c->paired) completedPairings_++;
                     c->authReply = Garmin::buildAuthResultOk(boardMac);
                     c->needPush = true;
-                    GarminPairingStore::touch(data, proof.slotId);
-                    dataDirty = true;
+                    if (GarminPairingStore::touch(data, proof.slotId)) dataDirty = true;
                 } else {
                     c->authReply = Garmin::buildAuthResultFail(haveKey ? Garmin::AuthStatus::BadProof
                                                                        : Garmin::AuthStatus::UnknownSlot);
@@ -480,7 +480,8 @@ public:
                     // One key per connection: a central must not mint keys and evict every slot.
                     // Checked first so a failed write cannot overwrite the unread OK reply.
                     return;
-                } else if (!pairing || now - pairingOpenedAt >= Garmin::PAIRING_WINDOW_MS) {
+                } else if (!pairing || static_cast<int32_t>(now - pairingOpenedAt)
+                                           >= static_cast<int32_t>(Garmin::PAIRING_WINDOW_MS)) {
                     c->pairingReply = Garmin::buildPairingFail(Garmin::PairingStatus::WindowClosed);
                 } else if (code != pairingCode_) {
                     c->pairingReply = Garmin::buildPairingFail(Garmin::PairingStatus::BadCode);
@@ -671,7 +672,8 @@ public:
             Conn &c = conns[i];
             if (c.handle == NO_HANDLE) continue;
             const bool due = (c.dropPending && static_cast<int32_t>(now - c.dropAt) >= 0)
-                             || (!c.authed && now - c.unauthSince >= Garmin::UNAUTH_TIMEOUT_MS);
+                             || (!c.authed && static_cast<int32_t>(now - c.unauthSince)
+                                                  >= static_cast<int32_t>(Garmin::UNAUTH_TIMEOUT_MS));
             if (!due) continue;
             if (c.terminateSent && now - c.terminateAt < TERMINATE_RETRY_MS) continue;
             c.terminateSent = true;

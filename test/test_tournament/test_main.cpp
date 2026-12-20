@@ -602,6 +602,47 @@ void test_rejoin_draws_a_new_epoch() {
     TEST_ASSERT_NOT_EQUAL(first, t.status().logEpoch);
 }
 
+// #758 item 11: a history trimmed by its cap still names the newest standing point (LAST_KNOWN),
+// also after an undo reaches past the trimmed entries.
+void test_trimmed_history_newest_point() {
+    GameScoreHistory h(4, 4);
+    GameSide side = GameSide::none;
+    const GameSide a = GameSide::a, b = GameSide::b;
+    for (const GameSide s : {a, a, b, b, b}) h.scorePoint(s);
+    h.commit();   // A2 B3, the first A evicted
+    TEST_ASSERT_TRUE(h.newest(side));
+    TEST_ASSERT_EQUAL(b, side);
+    h.losePoint(a);   // A1: the kept A goes
+    h.losePoint(a);   // A0: the evicted one, nothing left to mark
+    TEST_ASSERT_TRUE(h.newest(side));
+    TEST_ASSERT_EQUAL_MESSAGE(b, side, "after an undo past the trimmed entries");
+    h.commit();
+    h.scorePoint(a);
+    TEST_ASSERT_TRUE(h.newest(side));
+    TEST_ASSERT_EQUAL(a, side);
+    h.losePoint(b);
+    h.losePoint(b);
+    h.losePoint(b);
+    TEST_ASSERT_TRUE(h.newest(side));
+    TEST_ASSERT_EQUAL(a, side);
+}
+
+// A join comes from MENU, which builds a fresh mode and with it a fresh Tournament.
+void test_rejoin_in_a_new_mode_draws_a_new_epoch() {
+    uint8_t first;
+    {
+        Tournament t(std::unique_ptr<Rules>(new SquashRules()));
+        hostRandomState() = 0x0badf00du;
+        TEST_ASSERT_TRUE(join(t, {S_ANNA, S_KRYS}));
+        first = t.status().logEpoch;
+    }
+    Tournament t(std::unique_ptr<Rules>(new SquashRules()));
+    hostRandomState() = 0x0badf00du;
+    TEST_ASSERT_TRUE(join(t, {S_ANNA, S_KRYS}));
+    TEST_ASSERT_NOT_EQUAL(0, t.status().logEpoch);
+    TEST_ASSERT_NOT_EQUAL(first, t.status().logEpoch);
+}
+
 void test_sync_join_and_begin() {
     Tournament idle(std::unique_ptr<Rules>(new SquashRules()));
     const TournamentStatus none = idle.status();
@@ -1111,6 +1152,8 @@ int main() {
     RUN_TEST(test_listed_cap);
     RUN_TEST(test_game_ids);
     RUN_TEST(test_rejoin_draws_a_new_epoch);
+    RUN_TEST(test_rejoin_in_a_new_mode_draws_a_new_epoch);
+    RUN_TEST(test_trimmed_history_newest_point);
     RUN_TEST(test_sync_join_and_begin);
     RUN_TEST(test_sync_pull);
     RUN_TEST(test_sync_merge);

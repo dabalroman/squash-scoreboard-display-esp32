@@ -117,8 +117,22 @@ void test_touch_rejects_empty_slots() {
     TEST_ASSERT_FALSE(touch(data, 0));
     TEST_ASSERT_FALSE(touch(data, Garmin::SLOT_COUNT));
     pair(data, 1);
+    pair(data, 2);
     TEST_ASSERT_TRUE(touch(data, 0));
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(2, data.slots[0].lastUsed, "pairing is use 1, auth use 2");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(3, data.slots[0].lastUsed, "pairings are uses 1 and 2, auth use 3");
+}
+
+void test_touch_of_newest_slot_changes_nothing() {
+    GarminData data;
+    fresh(data);
+    pair(data, 1);
+    TEST_ASSERT_FALSE_MESSAGE(touch(data, 0), "the only slot is already the newest");
+    TEST_ASSERT_EQUAL_UINT32(1, data.slots[0].lastUsed);
+    pair(data, 2);
+    TEST_ASSERT_FALSE_MESSAGE(touch(data, 1), "just paired: already the newest");
+    TEST_ASSERT_TRUE(touch(data, 0));
+    TEST_ASSERT_FALSE_MESSAGE(touch(data, 0), "a reconnect of the same watch");
+    TEST_ASSERT_EQUAL_UINT32(3, data.slots[0].lastUsed);
 }
 
 void test_forget_all() {
@@ -246,6 +260,7 @@ int main() {
     RUN_TEST(test_lru_eviction_order);
     RUN_TEST(test_freed_slot_reused_before_eviction);
     RUN_TEST(test_touch_rejects_empty_slots);
+    RUN_TEST(test_touch_of_newest_slot_changes_nothing);
     RUN_TEST(test_forget_all);
     RUN_TEST(test_blob_round_trip);
     RUN_TEST(test_blob_rejects);

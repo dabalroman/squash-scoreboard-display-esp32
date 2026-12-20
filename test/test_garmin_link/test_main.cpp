@@ -18,8 +18,19 @@ void setUp() {}
 void tearDown() {}
 
 namespace {
+    // The test's stand-in for the spinlock: an armed hook runs once, inside the n-th guarded
+    // section from now, to put another core's write between two sections of one call.
+    std::function<void()> g_guardHook;
+    int g_guardHookIn = 0;
+
     struct NoGuard {
-        NoGuard() {}
+        NoGuard() {
+            if (g_guardHook && --g_guardHookIn == 0) {
+                std::function<void()> hook = g_guardHook;
+                g_guardHook = nullptr;
+                hook();
+            }
+        }
     };
 
     typedef GarminLinkT<NoGuard> Link;
@@ -89,8 +100,9 @@ namespace {
         (link.*fn)(handle, f.data(), f.size(), now);
     }
 
-    // Spec 16: key 00..0f in slot 2 (slots 0 and 1 hold other keys).
-    void loadSpecKeys(Link &link) {
+    // Spec 16: key 00..0f in slot 2 (slots 0 and 1 hold other keys). Slot 2 is the most
+    // recently used unless `slot2Used` says otherwise.
+    GarminData specKeys(const uint32_t slot2Used = 3) {
         GarminData data;
         GarminPairingStore::fresh(data);
         data.enabled = 1;
@@ -101,7 +113,16 @@ namespace {
             const std::vector<uint8_t> key = s == 2 ? seq(0x00, 16) : seq(static_cast<uint8_t>(0x80 + 16 * s), 16);
             memcpy(data.slots[s].key, key.data(), 16);
         }
+        data.slots[2].lastUsed = slot2Used;
+        return data;
+    }
+
+    void loadData(Link &link, const GarminData &data) {
         TEST_ASSERT_TRUE(link.loadData(reinterpret_cast<const uint8_t *>(&data), sizeof(data)));
+    }
+
+    void loadSpecKeys(Link &link, const uint32_t slot2Used = 3) {
+        loadData(link, specKeys(slot2Used));
     }
 
     const char *SPEC_PROOF = "02 01 02 b0 b1 b2 b3 b4 b5 b6 b7 4e 47 0a 94 b9 24 ac ae";
@@ -158,11 +179,58 @@ void test_auth_spec_vector() {
     expectFrame("02 02 00 18 57 e1 b4 a9 6e bf 5a", link.readAuth(1), "result");
     TEST_ASSERT_EQUAL(1, link.authedCount());
 
+    // Slot 2 already was the most recently used: no flash write for a reconnecting watch.
+    TEST_ASSERT_FALSE(link.takeDirtyData(out));
+}
+
+void test_auth_lru_bump_persisted_only_when_it_changes() {
+    Link link(fakeFill, fakeWord);
+    loadSpecKeys(link, 0);
+    GarminData out;
+    link.takeDirtyData(out);
+
     // The LRU bump is persisted from loop(), never from the host task.
+    authenticate(link, 1, 0);
     TEST_ASSERT_TRUE(link.takeDirtyData(out));
     TEST_ASSERT_TRUE(out.slots[2].lastUsed > out.slots[0].lastUsed);
     TEST_ASSERT_TRUE(out.slots[2].lastUsed > out.slots[1].lastUsed);
     TEST_ASSERT_FALSE(link.takeDirtyData(out));
+
+    // The same watch again: still authenticated, nothing to write.
+    link.disconnect(1);
+    authenticate(link, 2, 100);
+    TEST_ASSERT_EQUAL(1, link.authedCount());
+    TEST_ASSERT_FALSE(link.takeDirtyData(out));
+}
+
+// B13: the proven slot changing while the MAC is computed answers as if it had changed before.
+void test_slot_changed_during_proof() {
+    uint16_t due[Garmin::MAX_CONNECTIONS];
+    {
+        Link link(fakeFill, fakeWord);
+        loadSpecKeys(link);
+        connectWithSpecNonce(link, 1, 0);
+        GarminData reissued = specKeys();
+        memcpy(reissued.slots[2].key, seq(0x40, 16).data(), 16);
+        g_guardHookIn = 2;
+        g_guardHook = [&]() { loadData(link, reissued); };
+        putAt(link, &Link::writeAuth, 1, SPEC_PROOF, 0);
+        TEST_ASSERT_FALSE(static_cast<bool>(g_guardHook));
+        expectFrame("02 02 01", link.readAuth(1), "re-issued during the proof: bad proof");
+        TEST_ASSERT_EQUAL(0, link.authedCount());
+        TEST_ASSERT_EQUAL(1, link.dueDisconnects(Garmin::FAILED_PROOF_DISCONNECT_MS, due));
+    }
+    {
+        Link link(fakeFill, fakeWord);
+        loadSpecKeys(link);
+        connectWithSpecNonce(link, 1, 0);
+        g_guardHookIn = 2;
+        g_guardHook = [&]() { link.forgetAll(0); };
+        putAt(link, &Link::writeAuth, 1, SPEC_PROOF, 0);
+        TEST_ASSERT_FALSE(static_cast<bool>(g_guardHook));
+        expectFrame("02 02 02", link.readAuth(1), "forgotten during the proof: unknown slot");
+        TEST_ASSERT_EQUAL(0, link.authedCount());
+    }
 }
 
 void test_unauthenticated_is_gated() {
@@ -222,6 +290,12 @@ void test_proof_is_single_use() {
 void test_unauthenticated_timeout() {
     Link link(fakeFill, fakeWord);
     uint16_t due[Garmin::MAX_CONNECTIONS];
+
+    // `now` read on the loop just before the host task stamps a connect: not due, not wrapped.
+    connectWithSpecNonce(link, 2, 1005);
+    TEST_ASSERT_EQUAL(0, link.dueDisconnects(1000, due));
+    TEST_ASSERT_EQUAL(1, link.dueDisconnects(11005, due));
+    link.disconnect(2);
 
     connectWithSpecNonce(link, 3, 0);
     TEST_ASSERT_EQUAL(0, link.dueDisconnects(9999, due));
@@ -326,6 +400,17 @@ void test_pairing_window() {
     connectWithSpecNonce(link, 5, 200000); // handle 1 is paired: its further writes are ignored
     putAt(link, &Link::writePairing, 5, "02 01 af 10", 320000);
     expectFrame("02 02 01", link.readPairing(5), "late request");
+}
+
+// The host task reads millis() before the loop opens the window, then takes the lock after it.
+void test_pairing_request_stamped_before_the_window_opened() {
+    Link link(fakeFill, fakeWord);
+    loadSpecKeys(link);
+    connectWithSpecNonce(link, 1, 19990);
+    g_word = 4271;
+    TEST_ASSERT_EQUAL(4271, link.openPairing(20000));
+    putAt(link, &Link::writePairing, 1, "02 01 af 10", 19995);
+    TEST_ASSERT_EQUAL_MESSAGE(20, link.readPairing(1).len, "key delivered, window not read as closed");
 }
 
 void test_pairing_notify_only_to_subscriber() {
@@ -1364,10 +1449,13 @@ void test_tournament_roster_slot() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_auth_spec_vector);
+    RUN_TEST(test_auth_lru_bump_persisted_only_when_it_changes);
+    RUN_TEST(test_slot_changed_during_proof);
     RUN_TEST(test_unauthenticated_is_gated);
     RUN_TEST(test_proof_is_single_use);
     RUN_TEST(test_unauthenticated_timeout);
     RUN_TEST(test_pairing_window);
+    RUN_TEST(test_pairing_request_stamped_before_the_window_opened);
     RUN_TEST(test_pairing_notify_only_to_subscriber);
     RUN_TEST(test_commands_dedupe_and_ack);
     RUN_TEST(test_commands_at_the_build_level);

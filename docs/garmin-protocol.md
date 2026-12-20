@@ -374,10 +374,11 @@ all", NVS wiped): the watch shows "pair again" rather than "untrusted".
 3. Watch connects, runs steps 2-3 of section 7, writes the PAIRING request with the code it
    picked.
 4. Board, if the window is open and the code matches: draws a 16-byte key, stores it in a free
-   slot (or evicts the least recently authenticated one), persists it, and returns `slotId` +
-   key **to this connection only** (never notified to another connection, never readable outside
-   the window). Once a key was delivered on a connection, every further PAIRING write on it is
-   ignored (whatever its code, window or timing), so the unread result and its key survive.
+   slot (or evicts the least recently authenticated one), and returns `slotId` + key **to this
+   connection only** (never notified to another connection, never readable outside the window);
+   it persists the key right after, retrying until the write succeeds. Once a key was delivered
+   on a connection, every further PAIRING write on it is ignored (whatever its code, window or
+   timing), so the unread result and its key survive.
 5. Watch stores `{boardId, slotId, key}` (several boards may be stored; the last used is the
    auto-reconnect target) and continues with authentication (section 7 step 4) on the same
    connection.

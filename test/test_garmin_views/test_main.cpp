@@ -1627,6 +1627,30 @@ static void test_start_match_slot_and_cap() {
     TEST_ASSERT_FALSE(tournament->matchSlotReserved());
 }
 
+// A game left without a record gives its slot back on every path, not only INTRO's BACK.
+static void startMatchSlotReleasedOnUndoAtZero(const uint8_t sportId, const DeviceModeState mode) {
+    SyncRig rig;
+    rig.joinSport(sportId, mode);
+    const Tournament *tournament = rig.mode->getTournament();
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::StartMatch)));
+    rig.tick();
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Skip)));
+    rig.tick();
+    TEST_ASSERT_EQUAL_HEX8(0x13, rig.describe().screen());
+    TEST_ASSERT_TRUE(tournament->matchSlotReserved());
+
+    TEST_ASSERT_EQUAL(AckStatus::Applied, rig.send(cmd(CommandId::Undo, 0)));
+    rig.tick();
+    TEST_ASSERT_EQUAL_HEX8(0x11, rig.describe().screen());
+    TEST_ASSERT_FALSE(tournament->matchSlotReserved());
+}
+
+static void test_start_match_slot_released_on_undo_at_zero() {
+    startMatchSlotReleasedOnUndoAtZero(0x01, DeviceModeState::SquashMode);
+    startMatchSlotReleasedOnUndoAtZero(0x02, DeviceModeState::VolleyballMode);
+    startMatchSlotReleasedOnUndoAtZero(0x04, DeviceModeState::PadelMode);
+}
+
 // Leaving from CHOOSE_PLAYERS (20.6): a watch's BACK is refused and the fob's long C warns while
 // changes are unacknowledged; once ACKed, either leaves for the menu.
 static void test_tournament_leave_with_unsynced_changes() {
@@ -2023,6 +2047,7 @@ int main(int, char **) {
     RUN_TEST(test_tournament_set_side_volleyball);
     RUN_TEST(test_tournament_set_side_padel);
     RUN_TEST(test_start_match_slot_and_cap);
+    RUN_TEST(test_start_match_slot_released_on_undo_at_zero);
     RUN_TEST(test_tournament_leave_with_unsynced_changes);
     RUN_TEST(test_tournament_leave_unarmed);
     RUN_TEST(test_tournament_growth_mid_game);

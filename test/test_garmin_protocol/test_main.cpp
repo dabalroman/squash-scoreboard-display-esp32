@@ -245,6 +245,24 @@ void test_menu_state() {
     expectBuf("02 01 01 01 00 00 00 5b e7 0f 15 04 04 04 01 02 03", c[0], "16.5 MENU");
 }
 
+// SportId none = BOOTING, whichever order the screen and the sport were set in (spec 11.2).
+void test_booting_carries_no_sport() {
+    WatchState s;
+    s.setBusy(ScreenId::Booting);
+    s.setSport(SportId::Squash);
+    TEST_ASSERT_EQUAL(SportId::None, s.getSport());
+
+    WatchState late;
+    late.setSport(SportId::Padel);
+    late.setBusy(ScreenId::Booting);
+    TEST_ASSERT_EQUAL(SportId::None, late.getSport());
+
+    WatchState playing;
+    playing.setPlaying(WatchState::Playing{});
+    playing.setSport(SportId::Volleyball);
+    TEST_ASSERT_EQUAL(SportId::Volleyball, playing.getSport());
+}
+
 void test_squash_playing_state() {
     WatchState s;
     s.setSport(SportId::Squash);
@@ -1197,6 +1215,7 @@ int main() {
     RUN_TEST(test_roster);
     RUN_TEST(test_unauthenticated_read);
     RUN_TEST(test_menu_state);
+    RUN_TEST(test_booting_carries_no_sport);
     RUN_TEST(test_squash_playing_state);
     RUN_TEST(test_padel_playing_state);
     RUN_TEST(test_other_screens);

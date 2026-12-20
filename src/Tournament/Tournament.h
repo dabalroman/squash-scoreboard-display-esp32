@@ -26,8 +26,6 @@ class Tournament {
     uint32_t id = 0;
     uint8_t sport = 0;
     bool joined = false;
-    // A connection still bound to the previous log must not match the next one (spec 20 Binding).
-    uint8_t lastEpoch = 0;
 
     Match *activeMatch = nullptr;
 
@@ -37,7 +35,10 @@ class Tournament {
         return v;
     }
 
-    uint8_t newEpoch() {
+    // A connection still bound to the previous log must not match the next one (spec 20 Binding).
+    // Process-wide: a join builds a fresh mode, and with it a fresh Tournament.
+    static uint8_t newEpoch() {
+        static uint8_t lastEpoch = 0;
         uint8_t v = 0;
         while (v == 0 || v == lastEpoch) v = static_cast<uint8_t>(esp_random());
         lastEpoch = v;

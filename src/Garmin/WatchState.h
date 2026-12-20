@@ -115,8 +115,9 @@ public:
         return screen;
     }
 
+    // BOOTING carries no sport, also when a sport view falls back to it (no match or game yet).
     Garmin::SportId getSport() const {
-        return sport;
+        return screen == Garmin::ScreenId::Booting ? Garmin::SportId::None : sport;
     }
 
     uint8_t bodySize() const {
@@ -127,7 +128,7 @@ public:
     uint8_t build(const uint8_t ackSeq, const Garmin::AckStatus ackStatus, const uint32_t rosterVersion,
                   uint8_t *out) const {
         out[0] = static_cast<uint8_t>(screen);
-        out[1] = static_cast<uint8_t>(sport);
+        out[1] = static_cast<uint8_t>(getSport());
         out[2] = ackSeq;
         out[3] = static_cast<uint8_t>(ackStatus);
         Garmin::putU32(out + 4, rosterVersion);
@@ -137,7 +138,7 @@ public:
 
     // Change detection for publishing; the ack part is per connection and compared there.
     bool operator==(const WatchState &other) const {
-        return screen == other.screen && sport == other.sport && dataLen == other.dataLen
+        return screen == other.screen && getSport() == other.getSport() && dataLen == other.dataLen
                && memcmp(data, other.data, dataLen) == 0;
     }
 

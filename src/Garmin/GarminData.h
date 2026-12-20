@@ -137,10 +137,18 @@ namespace GarminPairingStore {
         return slot;
     }
 
-    // After a successful authentication. False for an empty or out-of-range slot.
+    // After a successful authentication. True = lastUsed changed and wants persisting; false for
+    // an empty or out-of-range slot, or one already the most recent: a watch reconnecting in a
+    // loop must not write flash on every connection.
     inline bool touch(GarminData &data, const uint8_t slotId) {
         if (keyFor(data, slotId) == nullptr) return false;
-        data.slots[slotId].lastUsed = nextCounter(data);
+        GarminSlot &s = data.slots[slotId];
+        bool newest = true;
+        for (uint8_t i = 0; i < Garmin::SLOT_COUNT; i++) {
+            if (i != slotId && data.slots[i].used && data.slots[i].lastUsed >= s.lastUsed) newest = false;
+        }
+        if (newest) return false;
+        s.lastUsed = nextCounter(data);
         return true;
     }
 

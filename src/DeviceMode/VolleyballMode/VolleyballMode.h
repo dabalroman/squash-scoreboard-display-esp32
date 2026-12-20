@@ -56,6 +56,11 @@ class VolleyballMode final : public DeviceMode {
             tournament.start(sport);
         }
         previousState = state;
+        // No game is live on these screens: a slot START_MATCH reserved (left by BACK from INTRO
+        // or an UNDO at 0:0) goes back.
+        if (state == VolleyballModeState::MatchStartGame || state == VolleyballModeState::TournamentChoosePlayers) {
+            tournament.releaseMatchSlot();
+        }
         // Timer-driven hand-overs (celebration, intro) call no preventTriggerForMs():
         // a press latched in between must not act on the new view's first frame.
         // Only a fob skip of the intro passes its press on.
@@ -198,7 +203,6 @@ public:
                 return true;
             case VolleyballModeState::MatchIntro:
                 // No game exists yet (GamePlaying creates it), so nothing is lost.
-                tournament.releaseMatchSlot();
                 setState(VolleyballModeState::MatchStartGame);
                 return true;
             case VolleyballModeState::GameCelebration:
